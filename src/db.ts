@@ -1,0 +1,315 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { PROJECT_ROOT } from "./config.ts";
+import type { EnrichmentRecord, FiberStatus, ListingRecord, StoredListing } from "./types.ts";
+
+export interface UpsertOutcome {
+  isNew: boolean;
+  previousPrice: number | null;
+  priceDropped: boolean;
+}
+
+export class RentalStore {
+  private db: Database;
+
+  constructor(dbPath = resolve(PROJECT_ROOT, "data/rentals.db")) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+    this.db = new Database(dbPath, { create: true });
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.initSchema();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS listings (
+        id TEXT PRIMARY KEY,
+        formatted_address TEXT NOT NULL,
+        address_line1 TEXT NOT NULL,
+        city TEXT NOT NULL,
+        state TEXT NOT NULL,
+        zip_code TEXT NOT NULL,
+        latitude REAL NOT NULL,
+        longitude REAL NOT NULL,
+        property_type TEXT NOT NULL,
+        bedrooms REAL,
+        bathrooms REAL,
+        square_footage REAL,
+        lot_size REAL,
+        year_built INTEGER,
+        price REAL NOT NULL,
+        previous_price REAL,
+        price_changed_at TEXT,
+        status TEXT NOT NULL,
+        listed_date TEXT,
+        days_on_market INTEGER,
+        agent_name TEXT,
+        agent_phone TEXT,
+        agent_email TEXT,
+        agent_website TEXT,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS enrichments (
+        listing_id TEXT PRIMARY KEY,
+        floor_count INTEGER,
+        has_garage INTEGER,
+        garage_spaces INTEGER,
+        garage_type TEXT,
+        work_drive_minutes REAL,
+        work_distance_miles REAL,
+        airport_drive_minutes REAL,
+        airport_distance_miles REAL,
+        fiber_status TEXT NOT NULL DEFAULT 'unknown',
+        fiber_providers TEXT NOT NULL DEFAULT '[]',
+        enriched_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS price_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        listing_id TEXT NOT NULL,
+        price REAL NOT NULL,
+        recorded_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  upsertListing(listing: ListingRecord, nowIso: string): UpsertOutcome {
+    const existing = this.db
+      .query<{ price: number; previous_price: number | null; price_changed_at: string | null }, [string]>(
+        "SELECT price, previous_price, price_changed_at FROM listings WHERE id = ?"
+      )
+      .get(listing.id);
+
+    if (!existing) {
+      this.db
+        .query(
+          `INSERT INTO listings (
+            id, formatted_address, address_line1, city, state, zip_code,
+            latitude, longitude, property_type, bedrooms, bathrooms,
+            square_footage, lot_size, year_built, price, previous_price,
+            price_changed_at, status, listed_date, days_on_market,
+            agent_name, agent_phone, agent_email, agent_website,
+            first_seen_at, last_seen_at, active
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+        )
+        .run(
+          listing.id,
+          listing.formattedAddress,
+          listing.addressLine1,
+          listing.city,
+          listing.state,
+          listing.zipCode,
+          listing.latitude,
+          listing.longitude,
+          listing.propertyType,
+          listing.bedrooms,
+          listing.bathrooms,
+          listing.squareFootage,
+          listing.lotSize,
+          listing.yearBuilt,
+          listing.price,
+          listing.status,
+          listing.listedDate,
+          listing.daysOnMarket,
+          listing.agentName,
+          listing.agentPhone,
+          listing.agentEmail,
+          listing.agentWebsite,
+          nowIso,
+          nowIso
+        );
+
+      this.db
+        .query("INSERT INTO price_history (listing_id, price, recorded_at) VALUES (?, ?, ?)")
+        .run(listing.id, listing.price, nowIso);
+
+      return { isNew: true, previousPrice: null, priceDropped: false };
+    }
+
+    const priceChanged = existing.price !== listing.price;
+    const priceDropped = listing.price < existing.price;
+    const prevPrice = priceChanged ? existing.price : existing.previous_price;
+    const changedAt = priceChanged ? nowIso : existing.price_changed_at;
+
+    this.db
+      .query(
+        `UPDATE listings SET
+          formatted_address = ?, address_line1 = ?, city = ?, state = ?, zip_code = ?,
+          latitude = ?, longitude = ?, property_type = ?, bedrooms = ?, bathrooms = ?,
+          square_footage = ?, lot_size = ?, year_built = ?, price = ?,
+          previous_price = ?, price_changed_at = ?, status = ?, listed_date = ?,
+          days_on_market = ?, agent_name = ?, agent_phone = ?, agent_email = ?,
+          agent_website = ?, last_seen_at = ?, active = 1
+        WHERE id = ?`
+      )
+      .run(
+        listing.formattedAddress,
+        listing.addressLine1,
+        listing.city,
+        listing.state,
+        listing.zipCode,
+        listing.latitude,
+        listing.longitude,
+        listing.propertyType,
+        listing.bedrooms,
+        listing.bathrooms,
+        listing.squareFootage,
+        listing.lotSize,
+        listing.yearBuilt,
+        listing.price,
+        prevPrice,
+        changedAt,
+        listing.status,
+        listing.listedDate,
+        listing.daysOnMarket,
+        listing.agentName,
+        listing.agentPhone,
+        listing.agentEmail,
+        listing.agentWebsite,
+        nowIso,
+        listing.id
+      );
+
+    if (priceChanged) {
+      this.db
+        .query("INSERT INTO price_history (listing_id, price, recorded_at) VALUES (?, ?, ?)")
+        .run(listing.id, listing.price, nowIso);
+    }
+
+    return {
+      isNew: false,
+      previousPrice: priceChanged ? existing.price : null,
+      priceDropped,
+    };
+  }
+
+  markMissingInactive(seenIds: Set<string>): number {
+    const activeRows = this.db
+      .query<{ id: string }, []>("SELECT id FROM listings WHERE active = 1")
+      .all();
+    let count = 0;
+    const update = this.db.query("UPDATE listings SET active = 0 WHERE id = ?");
+    for (const row of activeRows) {
+      if (!seenIds.has(row.id)) {
+        update.run(row.id);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  getEnrichment(listingId: string): EnrichmentRecord | null {
+    const row = this.db
+      .query<any, [string]>("SELECT * FROM enrichments WHERE listing_id = ?")
+      .get(listingId);
+    if (!row) return null;
+    return this.rowToEnrichment(row);
+  }
+
+  saveEnrichment(e: EnrichmentRecord): void {
+    this.db
+      .query(
+        `INSERT INTO enrichments (
+          listing_id, floor_count, has_garage, garage_spaces, garage_type,
+          work_drive_minutes, work_distance_miles, airport_drive_minutes,
+          airport_distance_miles, fiber_status, fiber_providers, enriched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(listing_id) DO UPDATE SET
+          floor_count = excluded.floor_count,
+          has_garage = excluded.has_garage,
+          garage_spaces = excluded.garage_spaces,
+          garage_type = excluded.garage_type,
+          work_drive_minutes = excluded.work_drive_minutes,
+          work_distance_miles = excluded.work_distance_miles,
+          airport_drive_minutes = excluded.airport_drive_minutes,
+          airport_distance_miles = excluded.airport_distance_miles,
+          fiber_status = excluded.fiber_status,
+          fiber_providers = excluded.fiber_providers,
+          enriched_at = excluded.enriched_at`
+      )
+      .run(
+        e.listingId,
+        e.floorCount,
+        e.hasGarage === null ? null : e.hasGarage ? 1 : 0,
+        e.garageSpaces,
+        e.garageType,
+        e.workDriveMinutes,
+        e.workDistanceMiles,
+        e.airportDriveMinutes,
+        e.airportDistanceMiles,
+        e.fiberStatus,
+        JSON.stringify(e.fiberProviders),
+        e.enrichedAt
+      );
+  }
+
+  getActiveListings(): StoredListing[] {
+    const rows = this.db
+      .query<any, []>(
+        `SELECT l.*,
+          e.floor_count, e.has_garage, e.garage_spaces, e.garage_type,
+          e.work_drive_minutes, e.work_distance_miles,
+          e.airport_drive_minutes, e.airport_distance_miles,
+          e.fiber_status, e.fiber_providers, e.enriched_at
+        FROM listings l
+        LEFT JOIN enrichments e ON e.listing_id = l.id
+        WHERE l.active = 1`
+      )
+      .all();
+
+    return rows.map((r) => ({
+      id: r.id,
+      formattedAddress: r.formatted_address,
+      addressLine1: r.address_line1,
+      city: r.city,
+      state: r.state,
+      zipCode: r.zip_code,
+      latitude: r.latitude,
+      longitude: r.longitude,
+      propertyType: r.property_type,
+      bedrooms: r.bedrooms,
+      bathrooms: r.bathrooms,
+      squareFootage: r.square_footage,
+      lotSize: r.lot_size,
+      yearBuilt: r.year_built,
+      price: r.price,
+      previousPrice: r.previous_price,
+      priceChangedAt: r.price_changed_at,
+      status: r.status,
+      listedDate: r.listed_date,
+      daysOnMarket: r.days_on_market,
+      agentName: r.agent_name,
+      agentPhone: r.agent_phone,
+      agentEmail: r.agent_email,
+      agentWebsite: r.agent_website,
+      firstSeenAt: r.first_seen_at,
+      lastSeenAt: r.last_seen_at,
+      active: Boolean(r.active),
+      enrichment: r.enriched_at ? this.rowToEnrichment({ ...r, listing_id: r.id }) : null,
+    }));
+  }
+
+  private rowToEnrichment(r: any): EnrichmentRecord {
+    return {
+      listingId: r.listing_id,
+      floorCount: r.floor_count ?? null,
+      hasGarage: r.has_garage === null || r.has_garage === undefined ? null : Boolean(r.has_garage),
+      garageSpaces: r.garage_spaces ?? null,
+      garageType: r.garage_type ?? null,
+      workDriveMinutes: r.work_drive_minutes ?? null,
+      workDistanceMiles: r.work_distance_miles ?? null,
+      airportDriveMinutes: r.airport_drive_minutes ?? null,
+      airportDistanceMiles: r.airport_distance_miles ?? null,
+      fiberStatus: (r.fiber_status ?? "unknown") as FiberStatus,
+      fiberProviders: JSON.parse(r.fiber_providers ?? "[]"),
+      enrichedAt: r.enriched_at,
+    };
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}

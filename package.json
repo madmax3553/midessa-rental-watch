@@ -1,0 +1,17 @@
+{
+  "name": "midessa-rental-watch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "poll": "bun run src/cli.ts poll",
+    "digest": "bun run src/cli.ts digest",
+    "run": "bun run src/cli.ts run",
+    "list": "bun run src/cli.ts list",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.0"
+  }
+}

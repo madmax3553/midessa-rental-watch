@@ -1,0 +1,56 @@
+# Copy this file to config.toml (which is gitignored) and fill in your real locations & preferences.
+
+[search]
+# Center point and search radius (miles) for RentCast active long-term rentals
+latitude = 30.2672
+longitude = -97.7431
+radius_miles = 12
+min_bedrooms = 2
+min_bathrooms = 2
+# Omit or set to 0 for no budget cap
+max_price = 0
+property_types = ["Single Family", "Duplex", "Townhouse"]
+# Optional zip allowlist; leave empty to allow all zips within radius_miles
+zip_codes = []
+
+[commute.work]
+label = "Work"
+address = "123 Main St, Example City, TX"
+latitude = 30.2672
+longitude = -97.7431
+
+[commute.airport]
+label = "Airport"
+address = "Example International Airport"
+latitude = 30.1975
+longitude = -97.6664
+
+[enrichment]
+# Query RentCast /v1/properties for brand-new listings to pull floorCount + garage (cached permanently in SQLite).
+# Uses 1 extra RentCast call per new property; keep max_property_lookups_per_run low on the 50/mo free tier.
+enrich_property_features = true
+max_property_lookups_per_run = 3
+# Check OSRM public router for drive times (cached in SQLite; falls back to straight-line estimate)
+enable_osrm = true
+# Check FCC Broadband Map as a non-blocking Fiber vs. Starlink tie-breaker (cached in SQLite)
+enable_fcc_fiber = true
+
+[scoring]
+preferred_bedrooms = 2
+preferred_bathrooms = 2
+# Weights (relative points)
+single_story_bonus = 30
+multi_story_penalty = -35
+garage_bonus = 20
+large_lot_bonus = 15
+work_commute_max_points = 25
+airport_commute_max_points = 15
+layout_match_bonus = 10
+# Small tie-breaker only — never excludes Starlink-friendly homes
+fiber_tiebreaker_bonus = 5
+
+[notifications]
+# Minimum score required to fire an instant ntfy push on new listings
+min_alert_score = 40
+# How many top active matches to include in the daily digest
+digest_top_count = 15

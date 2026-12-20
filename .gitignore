@@ -1,0 +1,15 @@
+# Personal config and secrets — NEVER commit
+config.toml
+.env
+.env.*
+!.env.example
+
+# Runtime state and generated digests
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Dependencies and OS/editor files
+node_modules/
+.DS_Store
