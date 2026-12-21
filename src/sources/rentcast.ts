@@ -1,6 +1,7 @@
 import type { AppConfig, ListingRecord } from "../types.ts";
 
 const RENTCAST_BASE = "https://api.rentcast.io/v1";
+const RENTCAST_MAX_LIMIT = 500;
 
 export interface PropertyFeatures {
   floorCount: number | null;
@@ -9,12 +10,20 @@ export interface PropertyFeatures {
   garageType: string | null;
 }
 
-export async function fetchRentCastListings(config: AppConfig): Promise<ListingRecord[]> {
+export interface RentCastDumpResult {
+  listings: ListingRecord[];
+  rawCount: number;
+  hitLimit: boolean;
+}
+
+export async function fetchRentCastDump(config: AppConfig): Promise<RentCastDumpResult> {
   const apiKey = config.secrets.rentcastApiKey;
   if (!apiKey) {
     throw new Error("RENTCAST_API_KEY is not set in .env or environment.");
   }
 
+  // Light API-side guards keep the response well under 500 (drops apartment bloat)
+  // while leaving ZIPs, price caps, and stricter bed/bath slicing 100% local in SQLite.
   const params = new URLSearchParams({
     latitude: String(config.search.latitude),
     longitude: String(config.search.longitude),
@@ -22,11 +31,11 @@ export async function fetchRentCastListings(config: AppConfig): Promise<ListingR
     status: "Active",
     bedrooms: `${config.search.min_bedrooms}:*`,
     bathrooms: `${config.search.min_bathrooms}:*`,
-    limit: "500",
+    limit: String(RENTCAST_MAX_LIMIT),
   });
 
-  if (config.search.max_price > 0) {
-    params.set("price", `*:${config.search.max_price}`);
+  if (config.search.property_types.length > 0) {
+    params.set("propertyType", config.search.property_types.join("|"));
   }
 
   const res = await fetch(`${RENTCAST_BASE}/listings/rental/long-term?${params.toString()}`, {
@@ -42,32 +51,26 @@ export async function fetchRentCastListings(config: AppConfig): Promise<ListingR
   }
 
   const raw = (await res.json()) as any[];
-  const allowedTypes = new Set(config.search.property_types.map((t) => t.toLowerCase()));
-  const allowedZips = new Set(config.search.zip_codes.map((z) => z.trim()).filter(Boolean));
+  const rawCount = Array.isArray(raw) ? raw.length : 0;
+  const hitLimit = rawCount >= RENTCAST_MAX_LIMIT;
 
-  const results: ListingRecord[] = [];
+  const listings: ListingRecord[] = [];
   for (const item of raw) {
-    const propType = String(item.propertyType ?? "Unknown");
-    const zip = String(item.zipCode ?? "").trim();
     const price = Number(item.price ?? 0);
     const lat = Number(item.latitude);
     const lon = Number(item.longitude);
-
     if (!item.id || !price || Number.isNaN(lat) || Number.isNaN(lon)) continue;
-    if (allowedTypes.size > 0 && !allowedTypes.has(propType.toLowerCase())) continue;
-    if (allowedZips.size > 0 && !allowedZips.has(zip)) continue;
-    if (config.search.max_price > 0 && price > config.search.max_price) continue;
 
-    results.push({
+    listings.push({
       id: String(item.id),
       formattedAddress: String(item.formattedAddress ?? item.addressLine1 ?? item.id),
       addressLine1: String(item.addressLine1 ?? ""),
       city: String(item.city ?? ""),
       state: String(item.state ?? ""),
-      zipCode: zip,
+      zipCode: String(item.zipCode ?? "").trim(),
       latitude: lat,
       longitude: lon,
-      propertyType: propType,
+      propertyType: String(item.propertyType ?? "Unknown"),
       bedrooms: item.bedrooms != null ? Number(item.bedrooms) : null,
       bathrooms: item.bathrooms != null ? Number(item.bathrooms) : null,
       squareFootage: item.squareFootage != null ? Number(item.squareFootage) : null,
@@ -81,10 +84,11 @@ export async function fetchRentCastListings(config: AppConfig): Promise<ListingR
       agentPhone: item.listingAgent?.phone ? String(item.listingAgent.phone) : null,
       agentEmail: item.listingAgent?.email ? String(item.listingAgent.email) : null,
       agentWebsite: item.listingAgent?.website ? String(item.listingAgent.website) : null,
+      rawJson: JSON.stringify(item),
     });
   }
 
-  return results;
+  return { listings, rawCount, hitLimit };
 }
 
 export async function fetchPropertyFeatures(
@@ -110,7 +114,12 @@ export async function fetchPropertyFeatures(
   const f = prop.features;
   return {
     floorCount: f.floorCount != null ? Number(f.floorCount) : null,
-    hasGarage: typeof f.garage === "boolean" ? f.garage : f.garageSpaces != null ? Number(f.garageSpaces) > 0 : null,
+    hasGarage:
+      typeof f.garage === "boolean"
+        ? f.garage
+        : f.garageSpaces != null
+          ? Number(f.garageSpaces) > 0
+          : null,
     garageSpaces: f.garageSpaces != null ? Number(f.garageSpaces) : null,
     garageType: f.garageType ? String(f.garageType) : null,
   };

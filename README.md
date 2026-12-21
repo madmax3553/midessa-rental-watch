@@ -1,6 +1,6 @@
 # midessa-rental-watch
 
-Lightweight Bun + TypeScript rental monitor that polls active long-term rentals via [RentCast](https://www.rentcast.io/api), caches listings and enrichments in SQLite (`bun:sqlite`), scores matches for single-story/garage/yard/commute priorities (with fiber as a non-blocking tie-breaker), pushes instant alerts via **ntfy**, and sends a daily HTML + Markdown digest email via **Resend**.
+Lightweight Bun + TypeScript rental monitor that pulls a **1-call/day** active rental dump via [RentCast](https://www.rentcast.io/api) (~30 calls/month, inside the 50/month free tier), stores the complete raw dump in SQLite (`bun:sqlite`) for zero-API local filtering, scores matches by commute/layout/property features (with fiber as a non-blocking tie-breaker), pushes instant alerts via **ntfy**, and emails a daily HTML + Markdown digest via **Resend**.
 
 Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
 
@@ -19,16 +19,22 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    Edit `config.toml` with your search coordinates, commute targets, and scoring weights.
 
    Edit `.env` with:
-   - `RENTCAST_API_KEY` — free developer tier (50 calls/month; 1 daily poll uses ~30 calls/month).
+   - `RENTCAST_API_KEY` — free developer tier (50 calls/month). A built-in SQLite daily guard prevents polling more than once per calendar day unless `--force` is passed.
    - `RESEND_API_KEY` & `EMAIL_TO` — free tier (3,000 emails/month, 100/day). Without a custom domain, `RESEND_FROM=Rental Watch <onboarding@resend.dev>` can email your Resend signup address directly.
    - `NTFY_TOPIC` (optional) — use a long random topic name if using public `https://ntfy.sh`.
 
-3. **Run manually:**
+3. **Run & slice locally:**
    ```bash
-   bun run poll --dry-run    # fetch, enrich, store, preview ntfy alert
-   bun run digest --dry-run  # generate data/digests/YYYY-MM-DD.{md,html}
-   bun run list              # view ranked active listings in terminal
-   bun run run               # full poll + ntfy alert + Resend daily digest
+   bun run poll --dry-run                       # 1-call/day dump + preview ntfy alert
+   bun run poll --force --dry-run               # override daily guard if needed
+   bun run digest --dry-run                     # generate data/digests/YYYY-MM-DD.{md,html}
+   bun run run                                  # full poll + ntfy alert + Resend daily digest
+
+   # Zero-API local slicing against SQLite:
+   bun run list                                 # ranked matches using config.toml filters
+   bun run list --max-price 2500 --limit 15
+   bun run list --min-beds 2 --min-baths 1 --all-zips
+   bun run list --zip 79765
    ```
 
 ## Daily Scheduling (`systemd --user`)

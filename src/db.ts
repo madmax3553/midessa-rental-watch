@@ -2,7 +2,13 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
-import type { EnrichmentRecord, FiberStatus, ListingRecord, StoredListing } from "./types.ts";
+import type {
+  EnrichmentRecord,
+  FiberStatus,
+  ListingRecord,
+  PollRunRecord,
+  StoredListing,
+} from "./types.ts";
 
 export interface UpsertOutcome {
   isNew: boolean;
@@ -47,6 +53,7 @@ export class RentalStore {
         agent_phone TEXT,
         agent_email TEXT,
         agent_website TEXT,
+        raw_json TEXT,
         first_seen_at TEXT NOT NULL,
         last_seen_at TEXT NOT NULL,
         active INTEGER NOT NULL DEFAULT 1
@@ -73,7 +80,63 @@ export class RentalStore {
         price REAL NOT NULL,
         recorded_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS poll_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_date TEXT NOT NULL,
+        ran_at TEXT NOT NULL,
+        raw_count INTEGER NOT NULL,
+        hit_limit INTEGER NOT NULL DEFAULT 0
+      );
     `);
+
+    // Safe migration for DBs created before raw_json existed
+    const cols = this.db.query<{ name: string }, []>("PRAGMA table_info(listings)").all();
+    if (!cols.some((c) => c.name === "raw_json")) {
+      this.db.exec("ALTER TABLE listings ADD COLUMN raw_json TEXT;");
+    }
+  }
+
+  hasPolledOnDate(dateLabel: string): boolean {
+    const run = this.db
+      .query<{ id: number }, [string]>("SELECT id FROM poll_runs WHERE run_date = ? LIMIT 1")
+      .get(dateLabel);
+    if (run) return true;
+
+    // Also guard if listings were already pulled today before poll_runs existed
+    const latest = this.db
+      .query<{ last_seen_at: string | null }, []>("SELECT MAX(last_seen_at) AS last_seen_at FROM listings")
+      .get();
+    if (latest?.last_seen_at) {
+      const seenDate = new Date(latest.last_seen_at);
+      const y = seenDate.getFullYear();
+      const m = String(seenDate.getMonth() + 1).padStart(2, "0");
+      const d = String(seenDate.getDate()).padStart(2, "0");
+      if (`${y}-${m}-${d}` === dateLabel) return true;
+    }
+
+    return false;
+  }
+
+  recordPollRun(dateLabel: string, ranAt: string, rawCount: number, hitLimit: boolean): void {
+    this.db
+      .query("INSERT INTO poll_runs (run_date, ran_at, raw_count, hit_limit) VALUES (?, ?, ?, ?)")
+      .run(dateLabel, ranAt, rawCount, hitLimit ? 1 : 0);
+  }
+
+  getLastPollRun(): PollRunRecord | null {
+    const row = this.db
+      .query<{ run_date: string; ran_at: string; raw_count: number; hit_limit: number }, []>(
+        "SELECT run_date, ran_at, raw_count, hit_limit FROM poll_runs ORDER BY id DESC LIMIT 1"
+      )
+      .get();
+    if (!row) return null;
+    return {
+      runDate: row.run_date,
+      ranAt: row.ran_at,
+      rawCount: row.raw_count,
+      hitLimit: Boolean(row.hit_limit),
+    };
   }
 
   upsertListing(listing: ListingRecord, nowIso: string): UpsertOutcome {
@@ -91,9 +154,9 @@ export class RentalStore {
             latitude, longitude, property_type, bedrooms, bathrooms,
             square_footage, lot_size, year_built, price, previous_price,
             price_changed_at, status, listed_date, days_on_market,
-            agent_name, agent_phone, agent_email, agent_website,
+            agent_name, agent_phone, agent_email, agent_website, raw_json,
             first_seen_at, last_seen_at, active
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .run(
           listing.id,
@@ -118,6 +181,7 @@ export class RentalStore {
           listing.agentPhone,
           listing.agentEmail,
           listing.agentWebsite,
+          listing.rawJson ?? null,
           nowIso,
           nowIso
         );
@@ -142,7 +206,7 @@ export class RentalStore {
           square_footage = ?, lot_size = ?, year_built = ?, price = ?,
           previous_price = ?, price_changed_at = ?, status = ?, listed_date = ?,
           days_on_market = ?, agent_name = ?, agent_phone = ?, agent_email = ?,
-          agent_website = ?, last_seen_at = ?, active = 1
+          agent_website = ?, raw_json = COALESCE(?, raw_json), last_seen_at = ?, active = 1
         WHERE id = ?`
       )
       .run(
@@ -169,6 +233,7 @@ export class RentalStore {
         listing.agentPhone,
         listing.agentEmail,
         listing.agentWebsite,
+        listing.rawJson ?? null,
         nowIso,
         listing.id
       );
@@ -285,6 +350,7 @@ export class RentalStore {
       agentPhone: r.agent_phone,
       agentEmail: r.agent_email,
       agentWebsite: r.agent_website,
+      rawJson: r.raw_json ?? null,
       firstSeenAt: r.first_seen_at,
       lastSeenAt: r.last_seen_at,
       active: Boolean(r.active),

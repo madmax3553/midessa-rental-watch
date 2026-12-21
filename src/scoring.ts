@@ -1,5 +1,39 @@
 import { buildQuickLinks } from "./enrich.ts";
-import type { AppConfig, ScoredListing, StoredListing } from "./types.ts";
+import type {
+  AppConfig,
+  ListingRecord,
+  LocalFilterOverrides,
+  ScoredListing,
+  StoredListing,
+} from "./types.ts";
+
+export function matchesLocalFilters(
+  listing: ListingRecord,
+  config: AppConfig,
+  overrides?: LocalFilterOverrides
+): boolean {
+  const minBeds = overrides?.minBedrooms ?? config.search.min_bedrooms;
+  const minBaths = overrides?.minBathrooms ?? config.search.min_bathrooms;
+  const maxPrice = overrides?.maxPrice ?? config.search.max_price;
+  const zips = overrides?.zipCodes ?? config.search.zip_codes;
+  const types = overrides?.propertyTypes ?? config.search.property_types;
+
+  if (listing.bedrooms != null && listing.bedrooms < minBeds) return false;
+  if (listing.bathrooms != null && listing.bathrooms < minBaths) return false;
+  if (maxPrice > 0 && listing.price > maxPrice) return false;
+
+  if (types.length > 0) {
+    const allowedTypes = new Set(types.map((t) => t.toLowerCase()));
+    if (!allowedTypes.has(listing.propertyType.toLowerCase())) return false;
+  }
+
+  if (zips.length > 0) {
+    const allowedZips = new Set(zips.map((z) => z.trim()).filter(Boolean));
+    if (allowedZips.size > 0 && !allowedZips.has(listing.zipCode.trim())) return false;
+  }
+
+  return true;
+}
 
 export function scoreListing(listing: StoredListing, config: AppConfig): ScoredListing {
   const s = config.scoring;
@@ -86,8 +120,13 @@ export function scoreListing(listing: StoredListing, config: AppConfig): ScoredL
   };
 }
 
-export function rankListings(listings: StoredListing[], config: AppConfig): ScoredListing[] {
+export function rankListings(
+  listings: StoredListing[],
+  config: AppConfig,
+  overrides?: LocalFilterOverrides
+): ScoredListing[] {
   return listings
+    .filter((l) => matchesLocalFilters(l, config, overrides))
     .map((l) => scoreListing(l, config))
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;

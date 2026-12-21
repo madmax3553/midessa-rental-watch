@@ -53,6 +53,14 @@ export interface AppConfig {
   };
 }
 
+export interface LocalFilterOverrides {
+  minBedrooms?: number;
+  minBathrooms?: number;
+  maxPrice?: number;
+  zipCodes?: string[];
+  propertyTypes?: string[];
+}
+
 export interface ListingRecord {
   id: string;
   formattedAddress: string;
@@ -76,6 +84,7 @@ export interface ListingRecord {
   agentPhone: string | null;
   agentEmail: string | null;
   agentWebsite: string | null;
+  rawJson?: string | null;
 }
 
 export type FiberStatus = "fiber_likely" | "no_fiber_detected" | "unknown";
@@ -121,4 +130,11 @@ export interface PriceDrop {
   oldPrice: number;
   newPrice: number;
   delta: number;
+}
+
+export interface PollRunRecord {
+  runDate: string;
+  ranAt: string;
+  rawCount: number;
+  hitLimit: boolean;
 }

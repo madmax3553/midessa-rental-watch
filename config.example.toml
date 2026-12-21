@@ -1,16 +1,17 @@
 # Copy this file to config.toml (which is gitignored) and fill in your real locations & preferences.
 
 [search]
-# Center point and search radius (miles) for RentCast active long-term rentals
+# Center point and search radius (miles) for the 1-call/day RentCast dump.
+# property_types, min_bedrooms, and min_bathrooms are sent as light API guards (<500 listings).
 latitude = 30.2672
 longitude = -97.7431
 radius_miles = 12
 min_bedrooms = 2
-min_bathrooms = 2
-# Omit or set to 0 for no budget cap
-max_price = 0
+min_bathrooms = 1
+# Local filter only (0 = no cap); full dump stays in SQLite for price-drop tracking & local slicing
+max_price = 3500
 property_types = ["Single Family", "Duplex", "Townhouse"]
-# Optional zip allowlist; leave empty to allow all zips within radius_miles
+# Local zip allowlist; leave empty to include every zip in radius_miles
 zip_codes = []
 
 [commute.work]
@@ -26,14 +27,13 @@ latitude = 30.1975
 longitude = -97.6664
 
 [enrichment]
-# Query RentCast /v1/properties for brand-new listings to pull floorCount + garage (cached permanently in SQLite).
-# Uses 1 extra RentCast call per new property; keep max_property_lookups_per_run low on the 50/mo free tier.
-enrich_property_features = true
+# Keep false to guarantee strictly 1 RentCast API call per daily poll (~30/mo out of 50 free).
+enrich_property_features = false
 max_property_lookups_per_run = 3
 # Check OSRM public router for drive times (cached in SQLite; falls back to straight-line estimate)
 enable_osrm = true
-# Check FCC Broadband Map as a non-blocking Fiber vs. Starlink tie-breaker (cached in SQLite)
-enable_fcc_fiber = true
+# FCC map API often blocks non-browser clients; digest still includes a 1-click AT&T check link
+enable_fcc_fiber = false
 
 [scoring]
 preferred_bedrooms = 2

@@ -46,14 +46,21 @@ export interface DigestInput {
   priceDrops: PriceDrop[];
   topActive: ScoredListing[];
   totalActive: number;
+  truncationWarning?: boolean;
 }
 
 export function renderMarkdownDigest(input: DigestInput, config: AppConfig): string {
   const lines: string[] = [];
   lines.push(`# Rental Watch Daily Digest — ${input.dateLabel}`);
   lines.push("");
+  if (input.truncationWarning) {
+    lines.push(
+      "> **WARNING:** Last RentCast poll hit the 500-listing cap — results may be truncated. Tighten `radius_miles` in `config.toml`."
+    );
+    lines.push("");
+  }
   lines.push(
-    `**Summary:** ${input.newToday.length} new · ${input.priceDrops.length} price drop(s) · ${input.totalActive} active tracked`
+    `**Summary:** ${input.newToday.length} new · ${input.priceDrops.length} price drop(s) · ${input.totalActive} active matches`
   );
   lines.push("");
 
@@ -160,10 +167,15 @@ export function renderHtmlDigest(input: DigestInput, config: AppConfig): string 
   <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f7f8fa;margin:0;padding:20px;color:#222;">
     <div style="max-width:680px;margin:0 auto;">
       <h1 style="font-size:20px;margin:0 0 6px 0;color:#111;">Rental Watch Daily Digest &mdash; ${escapeHtml(input.dateLabel)}</h1>
+      ${
+        input.truncationWarning
+          ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:13px;"><strong>Warning:</strong> Last RentCast poll hit the 500-listing cap &mdash; results may be truncated. Tighten <code>radius_miles</code> in <code>config.toml</code>.</div>`
+          : ""
+      }
       <p style="margin:0 0 16px 0;font-size:14px;color:#555;">
         <strong>${input.newToday.length}</strong> new &middot;
         <strong>${input.priceDrops.length}</strong> price drop(s) &middot;
-        <strong>${input.totalActive}</strong> active tracked
+        <strong>${input.totalActive}</strong> active matches
       </p>
       ${section("New Today", newHtml, "No new matching listings in the last 24 hours.")}
       ${section("Price Drops", dropHtml, "No price drops in the last 24 hours.")}
