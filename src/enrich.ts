@@ -67,7 +67,7 @@ async function getFccAsOfDate(): Promise<string | null> {
       .filter((d) => String(d.data_type ?? "").toLowerCase() === "availability")
       .sort((a, b) => String(b.as_of_date).localeCompare(String(a.as_of_date)));
     cachedFccAsOfDate = availability[0]?.as_of_date ?? dates[0]?.as_of_date ?? null;
-    return cachedFccAsOfDate;
+    return cachedFccAsOfDate ?? null;
   } catch {
     cachedFccAsOfDate = null;
     return null;

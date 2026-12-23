@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
 import type { RentalStore } from "./db.ts";
 import { buildQuickLinks } from "./enrich.ts";
+import { formatDateLocal, runPoll } from "./poll.ts";
 import { scoreListing } from "./scoring.ts";
 import type { AppConfig, StoredListing, TriageStatus } from "./types.ts";
 
@@ -336,6 +337,29 @@ function renderUiHtml(): string {
       cursor: pointer;
     }
     .theme-btn:hover { background: var(--surface-hover); }
+
+    .poll-btn {
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .poll-btn:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+    .poll-btn:disabled { opacity: 0.6; cursor: wait; }
+
+    .poll-status {
+      font-size: 12px;
+      margin-top: 4px;
+      color: var(--accent);
+      min-height: 16px;
+    }
+    .poll-status.ok { color: var(--green); }
+    .poll-status.warn { color: var(--amber); }
+    .poll-status.err { color: var(--red); }
 
     .panel {
       background: var(--surface);
@@ -707,9 +731,11 @@ function renderUiHtml(): string {
       <div>
         <h1>Midessa Rental Watch</h1>
         <div class="subtitle" id="poll-meta">Loading local SQLite database...</div>
+        <div class="poll-status" id="poll-status"></div>
       </div>
       <div class="header-right">
         <div class="stats" id="stats-bar"></div>
+        <button class="poll-btn" id="poll-btn" type="button" title="Pull latest active rentals from RentCast">↻ Poll RentCast</button>
         <button class="theme-btn" id="theme-toggle" type="button">☀️ Light</button>
       </div>
     </header>
@@ -1264,6 +1290,83 @@ function renderUiHtml(): string {
         ? "Last RentCast poll: " + lastPoll.runDate + " (" + lastPoll.rawCount + " raw listings)"
         : "Reading local SQLite database (data/rentals.db)";
 
+      const pollBtn = document.getElementById("poll-btn");
+      const pollStatus = document.getElementById("poll-status");
+      const setPollStatus = (text, kind = "") => {
+        pollStatus.textContent = text;
+        pollStatus.className = "poll-status" + (kind ? " " + kind : "");
+      };
+
+      const syncPollBtn = () => {
+        if (!state.meta) return;
+        pollBtn.textContent = state.meta.polledToday ? "↻ Re-poll RentCast" : "↻ Poll RentCast";
+      };
+      syncPollBtn();
+
+      pollBtn.addEventListener("click", async () => {
+        let force = false;
+        if (state.meta?.polledToday) {
+          const ok = window.confirm(
+            "Already polled RentCast today (" +
+              state.meta.today +
+              "). Spend 1 extra RentCast API call to force a fresh pull?"
+          );
+          if (!ok) return;
+          force = true;
+        }
+
+        pollBtn.disabled = true;
+        pollBtn.textContent = "Polling...";
+        setPollStatus("Fetching active rental dump from RentCast & enriching new matches...");
+
+        try {
+          const res = await fetch("/api/poll", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ force }),
+          });
+          const body = await res.json();
+          if (!res.ok || !body.ok) {
+            setPollStatus(body.error || "Poll failed", "err");
+            return;
+          }
+
+          const s = body.summary;
+          if (s.skipped) {
+            setPollStatus("Already polled on " + s.today + " (0 API calls used).", "warn");
+          } else {
+            const parts = [
+              s.fetchedCount + " listings pulled",
+              s.newCount + " new",
+              s.priceDropCount + " price drop" + (s.priceDropCount === 1 ? "" : "s"),
+            ];
+            if (s.deactivatedCount > 0) parts.push(s.deactivatedCount + " deactivated");
+            if (s.hitLimit) parts.push("WARN: hit 500-listing cap");
+            setPollStatus("Poll complete: " + parts.join(" · "), s.hitLimit ? "warn" : "ok");
+
+            // Reload fresh listings and metadata while preserving current filters
+            const freshRes = await fetch("/api/listings");
+            if (freshRes.ok) {
+              const fresh = await freshRes.json();
+              state.items = fresh.items;
+              state.meta = fresh.meta;
+              const lp = fresh.meta.lastPoll;
+              document.getElementById("poll-meta").textContent = lp
+                ? "Last RentCast poll: " + lp.runDate + " (" + lp.rawCount + " raw listings)"
+                : "Reading local SQLite database (data/rentals.db)";
+              renderZipBar();
+              renderStats();
+              renderList();
+            }
+          }
+        } catch (err) {
+          setPollStatus("Poll error: " + String(err), "err");
+        } finally {
+          pollBtn.disabled = false;
+          syncPollBtn();
+        }
+      });
+
       document.querySelectorAll("#triage-tabs .tab").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.tab = btn.getAttribute("data-tab");
@@ -1310,6 +1413,7 @@ export async function startUiServer(
   const html = renderUiHtml();
   const hasGoogleStreetView = Boolean((process.env.GOOGLE_MAPS_API_KEY ?? "").trim());
   const listingMap = new Map<string, StoredListing>();
+  let pollInFlight = false;
 
   const refreshMap = () => {
     listingMap.clear();
@@ -1342,9 +1446,12 @@ export async function startUiServer(
           new Set(active.map((l) => l.zipCode.trim()).filter(Boolean))
         ).sort();
 
+        const today = formatDateLocal();
         return Response.json({
           items,
           meta: {
+            today,
+            polledToday: store.hasPolledOnDate(today),
             lastPoll: store.getLastPollRun(),
             workLabel: config.commute.work.label,
             airportLabel: config.commute.airport.label,
@@ -1359,6 +1466,32 @@ export async function startUiServer(
             },
           },
         });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/poll") {
+        if (pollInFlight) {
+          return Response.json({ ok: false, error: "A RentCast poll is already in progress." }, { status: 409 });
+        }
+        let force = false;
+        try {
+          const body = (await req.json()) as { force?: unknown };
+          force = body.force === true;
+        } catch {
+          // Empty or non-JSON body defaults to force = false
+        }
+
+        pollInFlight = true;
+        try {
+          const summary = await runPoll(config, store, false, force);
+          refreshMap();
+          return Response.json({ ok: true, summary });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[ui] Poll failed:", message);
+          return Response.json({ ok: false, error: message }, { status: 500 });
+        } finally {
+          pollInFlight = false;
+        }
       }
 
       if (req.method === "GET" && url.pathname.startsWith("/api/zillow/")) {
@@ -1422,7 +1555,7 @@ export async function startUiServer(
           const idx = Number.parseInt(url.searchParams.get("idx") ?? "0", 10) || 0;
           const thumb = await fetchOrCacheThumbnail(listing, idx);
           if (!thumb) return new Response("Thumbnail unavailable", { status: 502 });
-          return new Response(thumb.bytes, {
+          return new Response(Buffer.from(thumb.bytes), {
             headers: {
               "Content-Type": thumb.contentType,
               "Cache-Control": "no-cache",

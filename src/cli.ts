@@ -2,13 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, PROJECT_ROOT } from "./config.ts";
 import { RentalStore } from "./db.ts";
-import { renderHtmlDigest, renderMarkdownDigest, renderNtfyAlert } from "./digest.ts";
-import { enrichListing } from "./enrich.ts";
-import { sendNtfyPush, sendResendEmail } from "./notify.ts";
-import { matchesLocalFilters, rankListings } from "./scoring.ts";
-import { fetchRentCastDump } from "./sources/rentcast.ts";
+import { renderHtmlDigest, renderMarkdownDigest } from "./digest.ts";
+import { sendResendEmail } from "./notify.ts";
+import { formatDateLocal, runPoll } from "./poll.ts";
+import { rankListings } from "./scoring.ts";
 import { startUiServer } from "./ui.ts";
-import type { AppConfig, ListingRecord, LocalFilterOverrides, PriceDrop, ScoredListing } from "./types.ts";
+import type { AppConfig, LocalFilterOverrides, PriceDrop, ScoredListing } from "./types.ts";
 
 function readFlag(argv: string[], name: string): string | undefined {
   const idx = argv.indexOf(name);
@@ -47,21 +46,6 @@ function parseArgs(argv: string[]) {
   }
 
   return { command, dryRun, force, limit, port, sort, sortDir, overrides };
-}
-
-function formatDateLocal(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function approxDistSq(listing: ListingRecord, config: AppConfig): number {
-  const dWorkLat = listing.latitude - config.commute.work.latitude;
-  const dWorkLon = listing.longitude - config.commute.work.longitude;
-  const dAirLat = listing.latitude - config.commute.airport.latitude;
-  const dAirLon = listing.longitude - config.commute.airport.longitude;
-  return dWorkLat * dWorkLat + dWorkLon * dWorkLon + 0.5 * (dAirLat * dAirLat + dAirLon * dAirLon);
 }
 
 function sortScoredListings(
@@ -144,102 +128,6 @@ function printTable(items: ScoredListing[], config: AppConfig): void {
     ).padEnd(9);
 
     console.log(`${score} | ${rent} | ${beds} | ${story} | ${garage} | ${work} | ${airport} | ${fiber} | ${l.formattedAddress}`);
-  }
-}
-
-async function runPoll(
-  config: AppConfig,
-  store: RentalStore,
-  dryRun: boolean,
-  force: boolean
-): Promise<void> {
-  const now = new Date();
-  const today = formatDateLocal(now);
-  const nowIso = now.toISOString();
-
-  if (!force && store.hasPolledOnDate(today)) {
-    console.log(
-      `[poll] Already polled on ${today} — skipping RentCast API call (0 calls used; pass --force to override).`
-    );
-    return;
-  }
-
-  console.log("[poll] Fetching active rental dump from RentCast (1 API call)...");
-  const { listings: fetched, rawCount, hitLimit } = await fetchRentCastDump(config);
-  console.log(`[poll] Fetched ${rawCount}/500 raw listings (${fetched.length} valid)`);
-  if (hitLimit) {
-    console.warn(
-      "[WARN] Hit RentCast 500-listing cap — results may be truncated! Reduce radius_miles in config.toml."
-    );
-  }
-
-  store.recordPollRun(today, nowIso, rawCount, hitLimit);
-
-  const seenIds = new Set<string>();
-  const newIds = new Set<string>();
-  const droppedMap = new Map<string, { oldPrice: number; newPrice: number }>();
-
-  // Dump every returned listing into SQLite so local filtering/slicing costs 0 API calls
-  for (const listing of fetched) {
-    seenIds.add(listing.id);
-    const outcome = store.upsertListing(listing, nowIso);
-    if (outcome.isNew) newIds.add(listing.id);
-    if (outcome.priceDropped && outcome.previousPrice != null) {
-      droppedMap.set(listing.id, { oldPrice: outcome.previousPrice, newPrice: listing.price });
-    }
-  }
-
-  const deactivated = store.markMissingInactive(seenIds);
-
-  // Enrich only locally matching unenriched listings, sorted closest to work/airport first
-  const toEnrich = fetched
-    .filter((l) => matchesLocalFilters(l, config) && !store.getEnrichment(l.id))
-    .sort((a, b) => approxDistSq(a, config) - approxDistSq(b, config));
-
-  let propertyLookups = 0;
-  for (const listing of toEnrich) {
-    const allowPropLookup =
-      config.enrichment.enrich_property_features &&
-      propertyLookups < config.enrichment.max_property_lookups_per_run;
-    const { enrichment, usedPropertyLookup } = await enrichListing(
-      listing,
-      config,
-      allowPropLookup,
-      nowIso
-    );
-    if (usedPropertyLookup) propertyLookups++;
-    store.saveEnrichment(enrichment);
-  }
-
-  const ranked = rankListings(store.getActiveListings(), config);
-  const newMatching = ranked.filter((item) => newIds.has(item.listing.id));
-  const newAlerts = newMatching.filter((item) => item.score >= config.notifications.min_alert_score);
-  const priceDrops: PriceDrop[] = [];
-  for (const item of ranked) {
-    const d = droppedMap.get(item.listing.id);
-    if (d) {
-      priceDrops.push({
-        listing: item,
-        oldPrice: d.oldPrice,
-        newPrice: d.newPrice,
-        delta: d.newPrice - d.oldPrice,
-      });
-    }
-  }
-
-  console.log(
-    `[poll] Done: ${fetched.length} dumped, ${ranked.length} match local filters, ${newMatching.length} new (${newAlerts.length} alert-worthy), ${priceDrops.length} price drop(s), ${deactivated} deactivated, ${propertyLookups} property-feature lookup(s)`
-  );
-
-  if (newAlerts.length > 0 || priceDrops.length > 0) {
-    const alert = renderNtfyAlert(newAlerts, priceDrops, config);
-    if (dryRun) {
-      console.log("\n[dry-run ntfy preview]");
-      console.log(`Title: ${alert.title}`);
-      console.log(alert.message);
-    } else {
-      await sendNtfyPush(config, alert);
-    }
   }
 }
 

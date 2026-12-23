@@ -1,7 +1,29 @@
 (() => {
   const MAX_PHOTOS = 8;
 
-  function extractZpid() {
+  const GALLERY_SELECTORS = [
+    '[data-testid="hollywood-gallery-images-tile-list"]',
+    '[data-testid="hdp-hero-image-container"]',
+    '[data-testid="media-stream"]',
+    '[data-testid="photo-tile-grid"]',
+    '[data-testid="gallery-modal"]',
+    '[data-testid="hdp-photo-gallery"]',
+    'button[data-testid="gallery-see-all-photos-button"]',
+  ];
+
+  const EXCLUDED_ANCESTOR_SELECTOR = [
+    "article",
+    '[data-testid*="similar"]',
+    '[data-testid*="nearby"]',
+    '[data-testid*="home-card"]',
+    '[data-testid*="property-card"]',
+    '[id*="similar"]',
+    '[id*="nearby"]',
+    'aside',
+    'footer',
+  ].join(",");
+
+  function extractZpidFromUrl() {
     const m = location.pathname.match(/\/(\d+)_zpid/);
     return m ? Number(m[1]) : null;
   }
@@ -14,11 +36,10 @@
   }
 
   function upgradePhotoUrl(url) {
-    // Prefer a crisp medium/large Zillow CDN variant while avoiding tiny thumbnails
     return url.replace(/-p_[a-z]\.(jpg|webp)$/i, "-cc_ft_960.jpg");
   }
 
-  function collectImages() {
+  function makeCollector() {
     const seen = new Set();
     const urls = [];
 
@@ -33,14 +54,125 @@
       urls.push(clean);
     };
 
-    add(document.querySelector('meta[property="og:image"]')?.getAttribute("content"));
+    return { add, urls };
+  }
 
-    for (const img of document.querySelectorAll("img")) {
-      add(img.currentSrc || img.src);
-      const srcset = img.getAttribute("srcset");
-      if (srcset) {
-        const last = srcset.split(",").pop()?.trim().split(/\s+/)[0];
-        add(last);
+  function pickBestPhotoUrl(photoObj) {
+    if (!photoObj || typeof photoObj !== "object") return null;
+    if (typeof photoObj.url === "string") return photoObj.url;
+
+    const mixed = photoObj.mixedSources;
+    if (mixed && typeof mixed === "object") {
+      const list = Array.isArray(mixed.jpeg) && mixed.jpeg.length
+        ? mixed.jpeg
+        : Array.isArray(mixed.webp)
+          ? mixed.webp
+          : [];
+      if (list.length > 0) {
+        // Pick a crisp ~960px variant or the largest available <= 1536px
+        const sorted = [...list].sort((a, b) => (a.width || 0) - (b.width || 0));
+        const preferred = sorted.find((s) => (s.width || 0) >= 768) || sorted[sorted.length - 1];
+        if (preferred?.url) return preferred.url;
+      }
+    }
+    return null;
+  }
+
+  function findPropertyInNextData(targetZpid) {
+    const script = document.getElementById("__NEXT_DATA__");
+    if (!script?.textContent) return null;
+
+    let root;
+    try {
+      root = JSON.parse(script.textContent);
+    } catch {
+      return null;
+    }
+
+    const candidates = [];
+    const compProps = root?.props?.pageProps?.componentProps;
+
+    if (typeof compProps?.gdpClientCache === "string") {
+      try {
+        const cache = JSON.parse(compProps.gdpClientCache);
+        for (const entry of Object.values(cache)) {
+          if (entry && typeof entry === "object" && entry.property) {
+            candidates.push(entry.property);
+          }
+        }
+      } catch {
+        // Ignore malformed cache
+      }
+    }
+
+    if (compProps?.initialReduxState?.gdp?.building) {
+      candidates.push(compProps.initialReduxState.gdp.building);
+    }
+    if (root?.props?.pageProps?.property) {
+      candidates.push(root.props.pageProps.property);
+    }
+
+    if (candidates.length === 0) return null;
+
+    if (targetZpid) {
+      const exact = candidates.find((p) => Number(p?.zpid) === targetZpid);
+      if (exact) return exact;
+    }
+
+    return candidates.find(
+      (p) =>
+        Array.isArray(p?.responsivePhotos) ||
+        Array.isArray(p?.originalPhotos) ||
+        Array.isArray(p?.hugePhotos)
+    ) || null;
+  }
+
+  function collectFromNextData(targetZpid) {
+    const prop = findPropertyInNextData(targetZpid);
+    if (!prop) return { urls: [], zpid: null, address: "" };
+
+    const { add, urls } = makeCollector();
+    const lists = [prop.responsivePhotos, prop.originalPhotos, prop.hugePhotos, prop.photos];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        add(pickBestPhotoUrl(item));
+        if (urls.length >= MAX_PHOTOS) break;
+      }
+      if (urls.length > 0) break;
+    }
+
+    const addrParts = [prop.streetAddress, prop.city, prop.state, prop.zipcode].filter(Boolean);
+    const propZpid = Number(prop.zpid) > 0 ? Number(prop.zpid) : null;
+    return {
+      urls: urls.slice(0, MAX_PHOTOS),
+      zpid: propZpid,
+      address: addrParts.length >= 2 ? `${prop.streetAddress}, ${prop.city}, ${prop.state} ${prop.zipcode || ""}`.trim() : "",
+    };
+  }
+
+  function collectFromScopedDom() {
+    const { add, urls } = makeCollector();
+
+    const containers = [];
+    for (const sel of GALLERY_SELECTORS) {
+      for (const el of document.querySelectorAll(sel)) {
+        if (!el.closest(EXCLUDED_ANCESTOR_SELECTOR)) {
+          containers.push(el);
+        }
+      }
+    }
+
+    for (const container of containers) {
+      for (const img of container.querySelectorAll("img")) {
+        if (img.closest(EXCLUDED_ANCESTOR_SELECTOR)) continue;
+        add(img.currentSrc || img.src);
+        const srcset = img.getAttribute("srcset");
+        if (srcset) {
+          const last = srcset.split(",").pop()?.trim().split(/\s+/)[0];
+          add(last);
+        }
+        if (urls.length >= MAX_PHOTOS) break;
       }
       if (urls.length >= MAX_PHOTOS) break;
     }
@@ -51,12 +183,28 @@
   let lastSentKey = "";
 
   function capture() {
-    const zpid = extractZpid();
-    const address = extractAddress();
-    const images = collectImages();
+    const urlZpid = extractZpidFromUrl();
+    const nextResult = collectFromNextData(urlZpid);
+
+    const zpid = urlZpid || nextResult.zpid;
+    const address = nextResult.address || extractAddress();
+
+    // Only capture on an actual property page (never on a search map page)
+    if (!zpid && !location.pathname.includes("/homedetails/")) return;
+
+    let images = nextResult.urls;
+    if (images.length === 0) {
+      images = collectFromScopedDom();
+    }
+    if (images.length === 0 && zpid) {
+      const { add, urls } = makeCollector();
+      add(document.querySelector('meta[property="og:image"]')?.getAttribute("content"));
+      images = urls;
+    }
+
     if (images.length === 0 || (!zpid && !address)) return;
 
-    const key = `${zpid ?? address}:${images.length}`;
+    const key = `${zpid ?? address}:${images[0]}:${images.length}`;
     if (key === lastSentKey) return;
     lastSentKey = key;
 
@@ -66,7 +214,20 @@
     });
   }
 
-  // Initial capture + delayed retry after Zillow's React gallery hydrates
-  setTimeout(capture, 1200);
-  setTimeout(capture, 3500);
+  function scheduleCapture() {
+    setTimeout(capture, 1000);
+    setTimeout(capture, 3000);
+  }
+
+  scheduleCapture();
+
+  // Handle Zillow SPA client-side navigation between listings
+  let lastPath = location.pathname;
+  setInterval(() => {
+    if (location.pathname !== lastPath) {
+      lastPath = location.pathname;
+      lastSentKey = "";
+      scheduleCapture();
+    }
+  }, 1000);
 })();

@@ -37,7 +37,7 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run list --zip 79765
    bun run list --sort price --asc              # sort by: score, price, work, airport, sqft, lot, beds, dom, newest
 
-   # Local browser UI for browsing, triaging, and photo galleries (0 API calls):
+   # Local browser UI for browsing, triaging, manual polling, and photo galleries (0 API calls unless you click Poll RentCast):
    bun run ui                                   # http://127.0.0.1:3456 (override with --port)
    ```
 

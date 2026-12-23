@@ -212,6 +212,6 @@ export function renderNtfyAlert(
     lines.push(`  ${item.links.zillow}`);
   }
 
-  const firstUrl = newAlerts[0]?.links.zillow ?? priceDrops[0]?.links.zillow;
+  const firstUrl = newAlerts[0]?.links.zillow ?? priceDrops[0]?.listing.links.zillow;
   return { title, message: lines.join("\n"), clickUrl: firstUrl };
 }
