@@ -7,6 +7,7 @@ import { enrichListing } from "./enrich.ts";
 import { sendNtfyPush, sendResendEmail } from "./notify.ts";
 import { matchesLocalFilters, rankListings } from "./scoring.ts";
 import { fetchRentCastDump } from "./sources/rentcast.ts";
+import { startUiServer } from "./ui.ts";
 import type { AppConfig, ListingRecord, LocalFilterOverrides, PriceDrop, ScoredListing } from "./types.ts";
 
 function readFlag(argv: string[], name: string): string | undefined {
@@ -20,6 +21,13 @@ function parseArgs(argv: string[]) {
   const force = argv.includes("--force");
   const allZips = argv.includes("--all-zips");
   const limit = Number(readFlag(argv, "--limit") ?? 20);
+  const port = Number(readFlag(argv, "--port") ?? 3456);
+  const sort = (readFlag(argv, "--sort") ?? "score").toLowerCase();
+  const sortDir: "asc" | "desc" | undefined = argv.includes("--asc")
+    ? "asc"
+    : argv.includes("--desc")
+      ? "desc"
+      : undefined;
 
   const overrides: LocalFilterOverrides = {};
   const minBeds = readFlag(argv, "--min-beds");
@@ -38,7 +46,7 @@ function parseArgs(argv: string[]) {
       .filter(Boolean);
   }
 
-  return { command, dryRun, force, limit, overrides };
+  return { command, dryRun, force, limit, port, sort, sortDir, overrides };
 }
 
 function formatDateLocal(d = new Date()): string {
@@ -54,6 +62,50 @@ function approxDistSq(listing: ListingRecord, config: AppConfig): number {
   const dAirLat = listing.latitude - config.commute.airport.latitude;
   const dAirLon = listing.longitude - config.commute.airport.longitude;
   return dWorkLat * dWorkLat + dWorkLon * dWorkLon + 0.5 * (dAirLat * dAirLat + dAirLon * dAirLon);
+}
+
+function sortScoredListings(
+  items: ScoredListing[],
+  sort: string,
+  dirOverride?: "asc" | "desc"
+): ScoredListing[] {
+  const defaultDir: "asc" | "desc" =
+    sort === "price" || sort === "work" || sort === "airport" || sort === "dom" ? "asc" : "desc";
+  const dir = dirOverride ?? defaultDir;
+  const mult = dir === "asc" ? 1 : -1;
+
+  const metric = (item: ScoredListing): number => {
+    const l = item.listing;
+    const e = l.enrichment;
+    switch (sort) {
+      case "price":
+      case "rent":
+        return l.price;
+      case "work":
+        return e?.workDriveMinutes ?? (dir === "asc" ? 9999 : -1);
+      case "airport":
+        return e?.airportDriveMinutes ?? (dir === "asc" ? 9999 : -1);
+      case "sqft":
+        return l.squareFootage ?? -1;
+      case "lot":
+        return l.lotSize ?? -1;
+      case "beds":
+        return l.bedrooms ?? -1;
+      case "dom":
+        return l.daysOnMarket ?? (dir === "asc" ? 9999 : -1);
+      case "newest":
+        return Date.parse(l.firstSeenAt) || 0;
+      case "score":
+      default:
+        return item.score;
+    }
+  };
+
+  return [...items].sort((a, b) => {
+    const diff = (metric(a) - metric(b)) * mult;
+    if (diff !== 0) return diff;
+    return b.score - a.score || a.listing.price - b.listing.price;
+  });
 }
 
 function printTable(items: ScoredListing[], config: AppConfig): void {
@@ -251,6 +303,7 @@ Commands:
   bun run digest [--dry-run]            Build daily Markdown/HTML digest & email via Resend
   bun run run [--dry-run] [--force]     Run poll + digest (for daily systemd timer)
   bun run list [flags]                  Filter & rank local SQLite dump (0 API calls)
+  bun run ui [--port 3456]              Launch local browser UI for browsing & triage (0 API calls)
 
 List flags:
   --min-beds N        Override min_bedrooms locally
@@ -258,12 +311,16 @@ List flags:
   --max-price N       Override max_price locally (0 = unlimited)
   --zip Z1,Z2         Override zip_codes locally (comma-separated)
   --all-zips          Ignore zip_codes allowlist locally
+  --sort KEY          Sort by: score, price, work, airport, sqft, lot, beds, dom, newest
+  --asc / --desc      Override sort direction
   --limit N           Max rows to display (default: 20)
 `);
 }
 
 async function main(): Promise<void> {
-  const { command, dryRun, force, limit, overrides } = parseArgs(process.argv.slice(2));
+  const { command, dryRun, force, limit, port, sort, sortDir, overrides } = parseArgs(
+    process.argv.slice(2)
+  );
   if (command === "help" || command === "--help" || command === "-h") {
     printHelp();
     return;
@@ -281,8 +338,14 @@ async function main(): Promise<void> {
       await runPoll(config, store, dryRun, force);
       await runDigest(config, store, dryRun);
     } else if (command === "list") {
-      const ranked = rankListings(store.getActiveListings(), config, overrides);
+      const ranked = sortScoredListings(
+        rankListings(store.getActiveListings(), config, overrides),
+        sort,
+        sortDir
+      );
       printTable(ranked.slice(0, limit), config);
+    } else if (command === "ui") {
+      await startUiServer(config, store, port);
     } else {
       console.error(`Unknown command: ${command}\n`);
       printHelp();

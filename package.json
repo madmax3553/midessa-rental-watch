@@ -8,6 +8,7 @@
     "digest": "bun run src/cli.ts digest",
     "run": "bun run src/cli.ts run",
     "list": "bun run src/cli.ts list",
+    "ui": "bun run src/cli.ts ui",
     "typecheck": "bunx tsc --noEmit"
   },
   "devDependencies": {

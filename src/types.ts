@@ -89,6 +89,15 @@ export interface ListingRecord {
 
 export type FiberStatus = "fiber_likely" | "no_fiber_detected" | "unknown";
 
+export type TriageStatus = "new" | "saved" | "contacted" | "hidden";
+
+export interface TriageRecord {
+  listingId: string;
+  status: TriageStatus;
+  notes: string;
+  updatedAt: string;
+}
+
 export interface EnrichmentRecord {
   listingId: string;
   floorCount: number | null;
@@ -105,12 +114,14 @@ export interface EnrichmentRecord {
 }
 
 export interface StoredListing extends ListingRecord {
+  zpid?: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
   active: boolean;
   previousPrice: number | null;
   priceChangedAt: string | null;
   enrichment: EnrichmentRecord | null;
+  triage: TriageRecord | null;
 }
 
 export interface ScoredListing {
@@ -121,6 +132,7 @@ export interface ScoredListing {
     zillow: string;
     googleMaps: string;
     streetView: string;
+    googleSearch: string;
     attFiber: string;
   };
 }

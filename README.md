@@ -35,7 +35,14 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run list --max-price 2500 --limit 15
    bun run list --min-beds 2 --min-baths 1 --all-zips
    bun run list --zip 79765
+   bun run list --sort price --asc              # sort by: score, price, work, airport, sqft, lot, beds, dom, newest
+
+   # Local browser UI for browsing, triaging, and photo galleries (0 API calls):
+   bun run ui                                   # http://127.0.0.1:3456 (override with --port)
    ```
+
+4. **Optional Zillow Photo Capture Extension (`extension/`):**
+   Load `extension/` as an unpacked Chrome/Chromium MV3 extension (`chrome://extensions` → Developer mode → Load unpacked) to automatically cache Zillow listing photos into the local UI (`http://127.0.0.1:3456`) as you browse listings.
 
 ## Daily Scheduling (`systemd --user`)
 

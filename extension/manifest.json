@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Midessa Rental Watch — Zillow Photo Capture",
+  "version": "0.1.0",
+  "description": "Automatically caches Zillow listing photos into your local Midessa Rental Watch UI when you view a listing.",
+  "host_permissions": [
+    "http://127.0.0.1:3456/*",
+    "http://localhost:3456/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.zillow.com/homedetails/*",
+        "https://www.zillow.com/homes/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

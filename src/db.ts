@@ -8,6 +8,8 @@ import type {
   ListingRecord,
   PollRunRecord,
   StoredListing,
+  TriageRecord,
+  TriageStatus,
 } from "./types.ts";
 
 export interface UpsertOutcome {
@@ -88,13 +90,27 @@ export class RentalStore {
         raw_count INTEGER NOT NULL,
         hit_limit INTEGER NOT NULL DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS listing_triage (
+        listing_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL DEFAULT 'new',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
     `);
 
-    // Safe migration for DBs created before raw_json existed
+    // Safe migrations for DBs created before newer columns existed
     const cols = this.db.query<{ name: string }, []>("PRAGMA table_info(listings)").all();
     if (!cols.some((c) => c.name === "raw_json")) {
       this.db.exec("ALTER TABLE listings ADD COLUMN raw_json TEXT;");
     }
+    if (!cols.some((c) => c.name === "zpid")) {
+      this.db.exec("ALTER TABLE listings ADD COLUMN zpid INTEGER;");
+    }
+  }
+
+  saveZpid(listingId: string, zpid: number): void {
+    this.db.query("UPDATE listings SET zpid = ? WHERE id = ?").run(zpid, listingId);
   }
 
   hasPolledOnDate(dateLabel: string): boolean {
@@ -311,6 +327,31 @@ export class RentalStore {
       );
   }
 
+  saveTriage(
+    listingId: string,
+    status: TriageStatus,
+    notes: string,
+    nowIso = new Date().toISOString()
+  ): TriageRecord {
+    this.db
+      .query(
+        `INSERT INTO listing_triage (listing_id, status, notes, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(listing_id) DO UPDATE SET
+           status = excluded.status,
+           notes = excluded.notes,
+           updated_at = excluded.updated_at`
+      )
+      .run(listingId, status, notes, nowIso);
+
+    return {
+      listingId,
+      status,
+      notes,
+      updatedAt: nowIso,
+    };
+  }
+
   getActiveListings(): StoredListing[] {
     const rows = this.db
       .query<any, []>(
@@ -318,9 +359,11 @@ export class RentalStore {
           e.floor_count, e.has_garage, e.garage_spaces, e.garage_type,
           e.work_drive_minutes, e.work_distance_miles,
           e.airport_drive_minutes, e.airport_distance_miles,
-          e.fiber_status, e.fiber_providers, e.enriched_at
+          e.fiber_status, e.fiber_providers, e.enriched_at,
+          t.status AS triage_status, t.notes AS triage_notes, t.updated_at AS triage_updated_at
         FROM listings l
         LEFT JOIN enrichments e ON e.listing_id = l.id
+        LEFT JOIN listing_triage t ON t.listing_id = l.id
         WHERE l.active = 1`
       )
       .all();
@@ -351,10 +394,19 @@ export class RentalStore {
       agentEmail: r.agent_email,
       agentWebsite: r.agent_website,
       rawJson: r.raw_json ?? null,
+      zpid: r.zpid != null ? Number(r.zpid) : null,
       firstSeenAt: r.first_seen_at,
       lastSeenAt: r.last_seen_at,
       active: Boolean(r.active),
       enrichment: r.enriched_at ? this.rowToEnrichment({ ...r, listing_id: r.id }) : null,
+      triage: r.triage_updated_at
+        ? {
+            listingId: r.id,
+            status: (r.triage_status ?? "new") as TriageStatus,
+            notes: r.triage_notes ?? "",
+            updatedAt: r.triage_updated_at,
+          }
+        : null,
     }));
   }
 

@@ -191,6 +191,7 @@ export function buildQuickLinks(listing: ListingRecord) {
     zillow: `https://www.zillow.com/homes/${zillowSlug}_rb/`,
     googleMaps: `https://www.google.com/maps/search/?api=1&query=${q}`,
     streetView: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${listing.latitude},${listing.longitude}`,
+    googleSearch: `https://www.google.com/search?q=${encodeURIComponent(`${listing.formattedAddress} rent`)}`,
     attFiber: "https://www.att.com/availability/",
   };
 }
