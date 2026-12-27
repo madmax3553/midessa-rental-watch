@@ -20,6 +20,7 @@ function parseArgs(argv: string[]) {
   const force = argv.includes("--force");
   const allZips = argv.includes("--all-zips");
   const limit = Number(readFlag(argv, "--limit") ?? 20);
+  const host = readFlag(argv, "--host") ?? process.env.MRW_UI_HOST ?? "127.0.0.1";
   const port = Number(readFlag(argv, "--port") ?? 3456);
   const sort = (readFlag(argv, "--sort") ?? "score").toLowerCase();
   const sortDir: "asc" | "desc" | undefined = argv.includes("--asc")
@@ -45,7 +46,7 @@ function parseArgs(argv: string[]) {
       .filter(Boolean);
   }
 
-  return { command, dryRun, force, limit, port, sort, sortDir, overrides };
+  return { command, dryRun, force, limit, host, port, sort, sortDir, overrides };
 }
 
 function sortScoredListings(
@@ -191,7 +192,7 @@ Commands:
   bun run digest [--dry-run]            Build daily Markdown/HTML digest & email via Resend
   bun run run [--dry-run] [--force]     Run poll + digest (for daily systemd timer)
   bun run list [flags]                  Filter & rank local SQLite dump (0 API calls)
-  bun run ui [--port 3456]              Launch local browser UI for browsing & triage (0 API calls)
+  bun run ui [--host 127.0.0.1] [--port 3456]  Launch browser UI for browsing & triage (0 API calls)
 
 List flags:
   --min-beds N        Override min_bedrooms locally
@@ -206,7 +207,7 @@ List flags:
 }
 
 async function main(): Promise<void> {
-  const { command, dryRun, force, limit, port, sort, sortDir, overrides } = parseArgs(
+  const { command, dryRun, force, limit, host, port, sort, sortDir, overrides } = parseArgs(
     process.argv.slice(2)
   );
   if (command === "help" || command === "--help" || command === "-h") {
@@ -233,7 +234,7 @@ async function main(): Promise<void> {
       );
       printTable(ranked.slice(0, limit), config);
     } else if (command === "ui") {
-      await startUiServer(config, store, port);
+      await startUiServer(config, store, port, host);
     } else {
       console.error(`Unknown command: ${command}\n`);
       printHelp();

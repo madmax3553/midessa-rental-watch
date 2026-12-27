@@ -6,5 +6,6 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/projects/midessa-rental-watch
-ExecStart=/usr/bin/bun run src/cli.ts run
+Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin
+ExecStart=/usr/bin/env bun run src/cli.ts run
 EnvironmentFile=%h/projects/midessa-rental-watch/.env

@@ -1408,7 +1408,8 @@ function renderUiHtml(): string {
 export async function startUiServer(
   config: AppConfig,
   store: RentalStore,
-  port = 3456
+  port = 3456,
+  host = "127.0.0.1"
 ): Promise<void> {
   const html = renderUiHtml();
   const hasGoogleStreetView = Boolean((process.env.GOOGLE_MAPS_API_KEY ?? "").trim());
@@ -1425,7 +1426,7 @@ export async function startUiServer(
 
   const server = Bun.serve({
     port,
-    hostname: "127.0.0.1",
+    hostname: host,
     async fetch(req) {
       const url = new URL(req.url);
 
@@ -1607,7 +1608,7 @@ export async function startUiServer(
     },
   });
 
-  console.log(`[ui] Midessa Rental Watch UI running at http://127.0.0.1:${server.port}`);
+  console.log(`[ui] Midessa Rental Watch UI running at http://${host}:${server.port}`);
   console.log("[ui] Press Ctrl+C to stop.");
 
   await new Promise<void>((resolve) => {

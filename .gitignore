@@ -3,6 +3,7 @@ config.toml
 .env
 .env.*
 !.env.example
+extension/local.json
 
 # Runtime state and generated digests
 data/

@@ -37,20 +37,23 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run list --zip 79765
    bun run list --sort price --asc              # sort by: score, price, work, airport, sqft, lot, beds, dom, newest
 
-   # Local browser UI for browsing, triaging, manual polling, and photo galleries (0 API calls unless you click Poll RentCast):
-   bun run ui                                   # http://127.0.0.1:3456 (override with --port)
+   # Browser UI for browsing, triaging, manual polling, and photo galleries (0 API calls unless you click Poll RentCast):
+   bun run ui                                   # http://127.0.0.1:3456 (override with --host / --port)
+   bun run ui:lan                               # http://0.0.0.0:3456 (reachable on LAN)
    ```
 
 4. **Optional Zillow Photo Capture Extension (`extension/`):**
-   Load `extension/` as an unpacked Chrome/Chromium MV3 extension (`chrome://extensions` → Developer mode → Load unpacked) to automatically cache Zillow listing photos into the local UI (`http://127.0.0.1:3456`) as you browse listings.
+   Load `extension/` as an unpacked Chrome/Chromium MV3 extension (`chrome://extensions` → Developer mode → Load unpacked) to automatically cache Zillow listing photos into the UI (`http://127.0.0.1:3456` by default) as you browse listings. To point the extension at a remote/LAN UI host, copy `extension/local.example.json` to `extension/local.json` (gitignored) and set `apiBase`.
 
-## Daily Scheduling (`systemd --user`)
+## Always-On Web UI & Daily Scheduling (`systemd --user`)
 
 ```bash
 mkdir -p ~/.config/systemd/user
 cp systemd/midessa-rental-watch.service ~/.config/systemd/user/
 cp systemd/midessa-rental-watch.timer ~/.config/systemd/user/
+cp systemd/midessa-rental-watch-ui.service ~/.config/systemd/user/
 systemctl --user daemon-reload
+systemctl --user enable --now midessa-rental-watch-ui.service
 systemctl --user enable --now midessa-rental-watch.timer
 systemctl --user list-timers midessa-rental-watch.timer
 ```
