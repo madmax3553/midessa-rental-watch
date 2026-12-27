@@ -1507,39 +1507,64 @@ export async function startUiServer(
         return Response.redirect(target, 302);
       }
 
-      if (req.method === "POST" && url.pathname === "/api/zillow-capture") {
-        try {
-          const body = (await req.json()) as {
-            zpid?: unknown;
-            address?: unknown;
-            images?: unknown;
-          };
-          const zpid = typeof body.zpid === "number" && body.zpid > 0 ? body.zpid : null;
-          const address = typeof body.address === "string" ? body.address.trim() : "";
-          const images = Array.isArray(body.images)
-            ? body.images.filter((u): u is string => typeof u === "string")
-            : [];
+      if (url.pathname === "/api/zillow-capture") {
+        const corsHeaders: Record<string, string> = {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Private-Network": "true",
+        };
 
-          if (images.length === 0) {
-            return Response.json({ ok: false, error: "No images provided" }, { status: 400 });
+        if (req.method === "OPTIONS") {
+          return new Response(null, { status: 204, headers: corsHeaders });
+        }
+
+        if (req.method === "POST") {
+          try {
+            const body = (await req.json()) as {
+              zpid?: unknown;
+              address?: unknown;
+              images?: unknown;
+            };
+            const zpid = typeof body.zpid === "number" && body.zpid > 0 ? body.zpid : null;
+            const address = typeof body.address === "string" ? body.address.trim() : "";
+            const images = Array.isArray(body.images)
+              ? body.images.filter((u): u is string => typeof u === "string")
+              : [];
+
+            if (images.length === 0) {
+              return Response.json(
+                { ok: false, error: "No images provided" },
+                { status: 400, headers: corsHeaders }
+              );
+            }
+
+            refreshMap();
+            const matched = matchListingForCapture(Array.from(listingMap.values()), zpid, address);
+            if (!matched) {
+              return Response.json(
+                { ok: false, matched: false },
+                { status: 200, headers: corsHeaders }
+              );
+            }
+
+            if (zpid && matched.zpid !== zpid) {
+              matched.zpid = zpid;
+              store.saveZpid(matched.id, zpid);
+            }
+
+            const saved = await saveGalleryImages(matched.id, images);
+            console.log(`[ui] Captured ${saved} Zillow photo(s) for ${matched.formattedAddress}`);
+            return Response.json(
+              { ok: true, listingId: matched.id, saved },
+              { headers: corsHeaders }
+            );
+          } catch {
+            return Response.json(
+              { ok: false, error: "Invalid JSON body" },
+              { status: 400, headers: corsHeaders }
+            );
           }
-
-          refreshMap();
-          const matched = matchListingForCapture(Array.from(listingMap.values()), zpid, address);
-          if (!matched) {
-            return Response.json({ ok: false, matched: false }, { status: 200 });
-          }
-
-          if (zpid && matched.zpid !== zpid) {
-            matched.zpid = zpid;
-            store.saveZpid(matched.id, zpid);
-          }
-
-          const saved = await saveGalleryImages(matched.id, images);
-          console.log(`[ui] Captured ${saved} Zillow photo(s) for ${matched.formattedAddress}`);
-          return Response.json({ ok: true, listingId: matched.id, saved });
-        } catch {
-          return Response.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
         }
       }
 

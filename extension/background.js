@@ -19,16 +19,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type !== "MRW_CAPTURE") return;
 
   resolveApiBase()
-    .then((base) =>
-      fetch(`${base}/api/zillow-capture`, {
+    .then(async (base) => {
+      const endpoint = `${base}/api/zillow-capture`;
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(msg.payload),
-      })
-    )
-    .then((r) => r.json())
-    .then((data) => sendResponse({ ok: true, data }))
-    .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.warn(`[MRW] Capture failed (${res.status}) at ${endpoint}:`, data);
+        sendResponse({ ok: false, endpoint, status: res.status, data });
+        return;
+      }
+      console.log(`[MRW] Capture -> ${endpoint}:`, data);
+      sendResponse({ ok: true, endpoint, data });
+    })
+    .catch((err) => {
+      console.warn("[MRW] Capture network error:", err);
+      sendResponse({ ok: false, error: String(err) });
+    });
 
   return true;
 });

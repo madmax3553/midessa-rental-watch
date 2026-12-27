@@ -208,10 +208,23 @@
     if (key === lastSentKey) return;
     lastSentKey = key;
 
-    chrome.runtime.sendMessage({
-      type: "MRW_CAPTURE",
-      payload: { zpid, address, images },
-    });
+    chrome.runtime.sendMessage(
+      {
+        type: "MRW_CAPTURE",
+        payload: { zpid, address, images },
+      },
+      (resp) => {
+        if (chrome.runtime.lastError) {
+          console.warn("[MRW] Extension message error:", chrome.runtime.lastError.message);
+          return;
+        }
+        if (!resp?.ok) {
+          console.warn("[MRW] Capture failed:", resp);
+        } else if (resp.data?.saved) {
+          console.log(`[MRW] Captured ${resp.data.saved} photo(s) -> ${resp.endpoint}`);
+        }
+      }
+    );
   }
 
   function scheduleCapture() {
