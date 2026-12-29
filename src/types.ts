@@ -113,6 +113,61 @@ export interface EnrichmentRecord {
   enrichedAt: string;
 }
 
+export type OwnerType = "individual" | "organization" | "unknown";
+
+export interface PropertyRecordDetails {
+  floorCount: number | null;
+  hasGarage: boolean | null;
+  garageSpaces: number | null;
+  garageType: string | null;
+  hoaFee: number | null;
+  ownerName: string | null;
+  ownerType: OwnerType;
+  ownerOccupied: boolean | null;
+  ownerMailingState: string | null;
+  lastSaleDate: string | null;
+  lastSalePrice: number | null;
+  rawJson: string;
+}
+
+export interface RentComp {
+  formattedAddress: string;
+  price: number;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  squareFootage: number | null;
+  distance: number | null;
+  correlation: number | null;
+  daysOnMarket: number | null;
+}
+
+export interface RentEstimateRecord {
+  rent: number | null;
+  rentRangeLow: number | null;
+  rentRangeHigh: number | null;
+  comps: RentComp[];
+  rawJson: string;
+}
+
+export interface DeepDiveRecord {
+  listingId: string;
+  propertyFetchedAt: string | null;
+  hoaFee: number | null;
+  ownerName: string | null;
+  ownerType: OwnerType | null;
+  ownerOccupied: boolean | null;
+  ownerMailingState: string | null;
+  lastSaleDate: string | null;
+  lastSalePrice: number | null;
+  propertyRawJson: string | null;
+  avmFetchedAt: string | null;
+  avmRent: number | null;
+  avmRentLow: number | null;
+  avmRentHigh: number | null;
+  avmComps: RentComp[];
+  avmRawJson: string | null;
+}
+
 export interface StoredListing extends ListingRecord {
   zpid?: number | null;
   firstSeenAt: string;
@@ -122,6 +177,7 @@ export interface StoredListing extends ListingRecord {
   priceChangedAt: string | null;
   enrichment: EnrichmentRecord | null;
   triage: TriageRecord | null;
+  deepDive: DeepDiveRecord | null;
 }
 
 export interface ScoredListing {

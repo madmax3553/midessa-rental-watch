@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, w
 import { resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
 import type { RentalStore } from "./db.ts";
+import { runSingleDeepDive } from "./deepDive.ts";
 import { buildQuickLinks } from "./enrich.ts";
 import { formatDateLocal, runPoll } from "./poll.ts";
-import { scoreListing } from "./scoring.ts";
+import { buildListingClusters, scoreListing } from "./scoring.ts";
 import type { AppConfig, StoredListing, TriageStatus } from "./types.ts";
 
 const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "hidden"]);
@@ -648,6 +649,40 @@ function renderUiHtml(): string {
     .badge.saved { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.contacted { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
     .badge.hidden { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .badge.deal-good { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .badge.deal-high { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+    .badge.deal-fair { background: var(--surface-alt); color: var(--text-secondary); border-color: var(--border); }
+    .badge.complex { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+
+    .deep-dive-box {
+      margin: 6px 0 2px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .deep-dive-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .deep-dive-comps { margin-top: 6px; }
+    .deep-dive-comps summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+    .deep-dive-comps ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+    .deep-dive-comps li { margin: 2px 0; }
+
+    .deep-dive-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--purple-soft);
+      color: var(--purple);
+      border: 1px solid var(--purple-border);
+      cursor: pointer;
+    }
+    .deep-dive-btn:hover:not(:disabled) { background: var(--surface-hover); }
+    .deep-dive-btn:disabled { opacity: 0.6; cursor: wait; }
 
     .specs { font-size: 13.5px; color: var(--text-secondary); margin: 5px 0; }
     .contact {
@@ -1096,6 +1131,112 @@ function renderUiHtml(): string {
               ? '<span class="badge ' + esc(st) + '">' + esc(st.charAt(0).toUpperCase() + st.slice(1)) + "</span>"
               : "";
 
+          const clusterBadge =
+            item.clusterSize && item.clusterSize > 1
+              ? '<span class="badge complex" title="Same building/complex: ' +
+                esc((item.clusterOthers || []).join("; ")) +
+                '">Complex: ' + item.clusterSize + " units</span>"
+              : "";
+
+          const dd = l.deepDive;
+          let dealBadge = "";
+          if (dd?.avmRent && dd.avmRent > 0) {
+            const diff = Math.round(l.price - dd.avmRent);
+            const pct = Math.round(((l.price - dd.avmRent) / dd.avmRent) * 100);
+            const rangeTxt =
+              dd.avmRentLow && dd.avmRentHigh
+                ? " (range $" + Math.round(dd.avmRentLow).toLocaleString() + "–$" + Math.round(dd.avmRentHigh).toLocaleString() + ")"
+                : "";
+            if (diff <= -50 && pct <= -5) {
+              dealBadge =
+                '<span class="badge deal-good" title="RentCast AVM est $' +
+                Math.round(dd.avmRent).toLocaleString() + rangeTxt +
+                '">Good Deal (-$' + Math.abs(diff) + "/mo vs est)</span>";
+            } else if (diff >= 100 && pct >= 7) {
+              dealBadge =
+                '<span class="badge deal-high" title="RentCast AVM est $' +
+                Math.round(dd.avmRent).toLocaleString() + rangeTxt +
+                '">Above Market (+$' + diff + "/mo vs est)</span>";
+            } else {
+              dealBadge =
+                '<span class="badge deal-fair" title="RentCast AVM est $' +
+                Math.round(dd.avmRent).toLocaleString() + rangeTxt +
+                '">Fair Price (est $' + Math.round(dd.avmRent).toLocaleString() + ")</span>";
+            }
+          }
+
+          let deepDiveHtml = "";
+          if (dd) {
+            const metaParts = [];
+            if (dd.ownerName) {
+              const typeTag =
+                dd.ownerType === "organization"
+                  ? "LLC/Corp"
+                  : dd.ownerType === "individual"
+                    ? "Individual"
+                    : "";
+              const stateTag =
+                dd.ownerMailingState && dd.ownerMailingState.toUpperCase() !== "TX"
+                  ? "out-of-state: " + dd.ownerMailingState
+                  : dd.ownerMailingState || "";
+              const tags = [typeTag, stateTag].filter(Boolean).join(", ");
+              metaParts.push("<span><strong>Owner:</strong> " + esc(dd.ownerName) + (tags ? " (" + esc(tags) + ")" : "") + "</span>");
+            }
+            if (dd.hoaFee != null) {
+              metaParts.push("<span><strong>HOA:</strong> $" + Math.round(dd.hoaFee).toLocaleString() + "/mo</span>");
+            }
+            if (dd.lastSalePrice != null) {
+              const saleYear = dd.lastSaleDate ? String(dd.lastSaleDate).slice(0, 4) : "";
+              metaParts.push(
+                "<span><strong>Last sale:</strong> $" +
+                  Math.round(dd.lastSalePrice).toLocaleString() +
+                  (saleYear ? " (" + esc(saleYear) + ")" : "") +
+                  "</span>"
+              );
+            }
+            if (dd.avmRent != null) {
+              const range =
+                dd.avmRentLow && dd.avmRentHigh
+                  ? " ($" + Math.round(dd.avmRentLow).toLocaleString() + "–$" + Math.round(dd.avmRentHigh).toLocaleString() + ")"
+                  : "";
+              metaParts.push("<span><strong>Rent Est:</strong> $" + Math.round(dd.avmRent).toLocaleString() + "/mo" + range + "</span>");
+            }
+
+            const comps = Array.isArray(dd.avmComps) ? dd.avmComps : [];
+            const compsHtml = comps.length
+              ? '<details class="deep-dive-comps"><summary>View ' + comps.length + ' rental comp' + (comps.length === 1 ? "" : "s") + "</summary><ul>" +
+                comps
+                  .map((c) => {
+                    const bits = [
+                      esc(c.formattedAddress),
+                      "$" + Math.round(c.price).toLocaleString() + "/mo",
+                      (c.bedrooms ?? "?") + "bd/" + (c.bathrooms ?? "?") + "ba",
+                    ];
+                    if (c.squareFootage) bits.push(Math.round(c.squareFootage).toLocaleString() + " sqft");
+                    if (c.distance != null) bits.push(c.distance + " mi");
+                    return "<li>" + bits.join(" · ") + "</li>";
+                  })
+                  .join("") +
+                "</ul></details>"
+              : "";
+
+            if (metaParts.length || compsHtml) {
+              deepDiveHtml =
+                '<div class="deep-dive-box">' +
+                (metaParts.length ? '<div class="deep-dive-meta">' + metaParts.join("") + "</div>" : "") +
+                compsHtml +
+                "</div>";
+            }
+          }
+
+          const missingCalls = (dd?.propertyFetchedAt ? 0 : 1) + (dd?.avmFetchedAt ? 0 : 1);
+          const deepDiveBtnHtml =
+            missingCalls > 0
+              ? '<button class="deep-dive-btn" type="button" data-deep-dive="' + missingCalls + '">' +
+                (missingCalls === 2 ? "🔍 Deep Dive (2 calls)" : "🔍 Finish Deep Dive (1 call)") +
+                "</button>"
+              : "";
+
           const contactParts = [];
           if (l.agentName) contactParts.push("<span><strong>" + esc(l.agentName) + "</strong></span>");
           if (l.agentPhone) {
@@ -1139,10 +1280,13 @@ function renderUiHtml(): string {
                 "</div>" +
                 '<div class="badges">' +
                   '<span class="badge score">Score ' + item.score + "</span>" +
+                  dealBadge +
+                  clusterBadge +
                   statusBadge +
                   fiberBadge +
                 "</div>" +
                 '<div class="specs">' + esc(fmtSpecs(item)) + "</div>" +
+                deepDiveHtml +
                 (contactParts.length
                   ? '<div class="contact">Contact: ' + contactParts.join(" · ") + "</div>"
                   : "") +
@@ -1153,6 +1297,7 @@ function renderUiHtml(): string {
                     '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="_blank" rel="noopener noreferrer">Google ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="_blank" rel="noopener noreferrer">AT&amp;T Fiber ↗</a>' +
+                    deepDiveBtnHtml +
                   "</div>" +
                   '<div class="triage-btns">' +
                     '<button class="triage-btn ' + (st === "saved" ? "active-saved" : "") + '" data-set-status="saved">★ Save</button>' +
@@ -1225,6 +1370,45 @@ function renderUiHtml(): string {
             await saveTriage(id, next, input.value);
             renderList();
           });
+        });
+
+        card.querySelector("[data-deep-dive]")?.addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          const calls = Number(btn.getAttribute("data-deep-dive") || 2);
+          const item = state.items.find((i) => i.listing.id === id);
+          const addr = item?.listing?.formattedAddress || id;
+          const ok = window.confirm(
+            "Run RentCast Deep Dive on " + addr + "? This uses " + calls + " API call" + (calls === 1 ? "" : "s") + " (Property Records + Rent AVM/comps) and caches the result permanently."
+          );
+          if (!ok) return;
+
+          btn.disabled = true;
+          btn.textContent = "Fetching...";
+          try {
+            const res = await fetch("/api/deep-dive", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ listingId: id }),
+            });
+            const body = await res.json();
+            if (!res.ok || !body.ok) {
+              window.alert(body.error || "Deep dive failed");
+              btn.disabled = false;
+              btn.textContent = calls === 2 ? "🔍 Deep Dive (2 calls)" : "🔍 Finish Deep Dive (1 call)";
+              return;
+            }
+            const idx = state.items.findIndex((i) => i.listing.id === id);
+            if (idx !== -1 && body.item) {
+              state.items[idx] = {
+                ...state.items[idx],
+                ...body.item,
+              };
+            }
+            renderList();
+          } catch (err) {
+            window.alert("Deep dive error: " + String(err));
+            btn.disabled = false;
+          }
         });
 
         let lastSavedNote = input.value;
@@ -1439,10 +1623,17 @@ export async function startUiServer(
       if (req.method === "GET" && url.pathname === "/api/listings") {
         refreshMap();
         const active = Array.from(listingMap.values());
-        const items = active.map((l) => ({
-          ...scoreListing(l, config),
-          photoCount: getGalleryFiles(l.id).length,
-        }));
+        const scored = active.map((l) => scoreListing(l, config));
+        const clusters = buildListingClusters(scored);
+        const items = scored.map((s) => {
+          const c = clusters.get(s.listing.id);
+          return {
+            ...s,
+            photoCount: getGalleryFiles(s.listing.id).length,
+            clusterSize: c?.size ?? 1,
+            clusterOthers: c?.others ?? [],
+          };
+        });
         const allZips = Array.from(
           new Set(active.map((l) => l.zipCode.trim()).filter(Boolean))
         ).sort();
@@ -1467,6 +1658,45 @@ export async function startUiServer(
             },
           },
         });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/deep-dive") {
+        let listingId = "";
+        let force = false;
+        try {
+          const body = (await req.json()) as { listingId?: unknown; force?: unknown };
+          listingId = typeof body.listingId === "string" ? body.listingId.trim() : "";
+          force = body.force === true;
+        } catch {
+          return Response.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+        }
+
+        if (!listingId) {
+          return Response.json({ ok: false, error: "listingId is required" }, { status: 400 });
+        }
+
+        refreshMap();
+        const listing = listingMap.get(listingId);
+        if (!listing) {
+          return Response.json({ ok: false, error: "Listing not found" }, { status: 404 });
+        }
+
+        try {
+          const result = await runSingleDeepDive(listing, config, store, { force });
+          refreshMap();
+          const updated = listingMap.get(listingId);
+          const item = updated
+            ? {
+                ...scoreListing(updated, config),
+                photoCount: getGalleryFiles(updated.id).length,
+              }
+            : null;
+          return Response.json({ ok: true, result, item });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[ui] Deep dive failed:", message);
+          return Response.json({ ok: false, error: message }, { status: 500 });
+        }
       }
 
       if (req.method === "POST" && url.pathname === "/api/poll") {

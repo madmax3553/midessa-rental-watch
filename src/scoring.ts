@@ -136,3 +136,216 @@ export function rankListings(
       return a.listing.price - b.listing.price;
     });
 }
+
+export interface ClusterMeta {
+  clusterId: string;
+  size: number;
+  others: string[];
+  memberIds: string[];
+}
+
+export interface DeepDiveSelection {
+  selected: Array<{ item: ScoredListing; cluster: ClusterMeta }>;
+  skippedDuplicates: Array<{ item: ScoredListing; representedBy: string }>;
+  alreadyCoveredClusters: number;
+}
+
+function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 3958.8;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function normalizeBaseAddress(l: ListingRecord): string {
+  const base = l.addressLine1
+    .replace(/\s+(?:apt|apartment|unit|ste|suite|bldg|building|lot|#)\b.*$/i, "")
+    .replace(/[^a-z0-9\s]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return base ? `${base}|${l.zipCode.trim()}` : "";
+}
+
+function normalizeStreetKey(l: ListingRecord): string {
+  const street = l.addressLine1
+    .replace(/^\d+[a-z]?(?:-\d+)?\s+/i, "")
+    .replace(/\s+(?:apt|apartment|unit|ste|suite|bldg|building|lot|#)\b.*$/i, "")
+    .replace(/[^a-z0-9\s]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return street ? `${street}|${l.zipCode.trim()}` : "";
+}
+
+function areSameBuildingOrComplex(a: ListingRecord, b: ListingRecord): boolean {
+  const baseA = normalizeBaseAddress(a);
+  const baseB = normalizeBaseAddress(b);
+  if (baseA && baseA === baseB) return true;
+
+  const streetA = normalizeStreetKey(a);
+  const streetB = normalizeStreetKey(b);
+  if (!streetA || streetA !== streetB) return false;
+
+  const dist = haversineMiles(a.latitude, a.longitude, b.latitude, b.longitude);
+  if (dist <= 0.09) return true;
+  if (dist > 0.3) return false;
+
+  let signals = 0;
+  if (a.bedrooms != null && a.bedrooms === b.bedrooms && a.bathrooms != null && a.bathrooms === b.bathrooms) {
+    signals++;
+  }
+  if (
+    a.squareFootage != null &&
+    b.squareFootage != null &&
+    Math.abs(a.squareFootage - b.squareFootage) <= 50
+  ) {
+    signals++;
+  }
+  if (
+    a.agentName &&
+    b.agentName &&
+    a.agentName.trim().toLowerCase() === b.agentName.trim().toLowerCase()
+  ) {
+    signals++;
+  }
+  if (
+    a.daysOnMarket != null &&
+    b.daysOnMarket != null &&
+    Math.abs(a.daysOnMarket - b.daysOnMarket) <= 5
+  ) {
+    signals++;
+  }
+  if (Math.abs(a.price - b.price) <= 100) {
+    signals++;
+  }
+
+  return signals >= 2;
+}
+
+export function buildListingClusters(items: ScoredListing[]): Map<string, ClusterMeta> {
+  const n = items.length;
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]!]!;
+      x = parent[x]!;
+    }
+    return x;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (areSameBuildingOrComplex(items[i]!.listing, items[j]!.listing)) {
+        union(i, j);
+      }
+    }
+  }
+
+  const groups = new Map<number, ScoredListing[]>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    const arr = groups.get(root) ?? [];
+    arr.push(items[i]!);
+    groups.set(root, arr);
+  }
+
+  const result = new Map<string, ClusterMeta>();
+  for (const members of groups.values()) {
+    const clusterId = members[0]!.listing.id;
+    const memberIds = members.map((m) => m.listing.id);
+    for (const m of members) {
+      result.set(m.listing.id, {
+        clusterId,
+        size: members.length,
+        others: members
+          .filter((o) => o.listing.id !== m.listing.id)
+          .map((o) => o.listing.formattedAddress),
+        memberIds,
+      });
+    }
+  }
+  return result;
+}
+
+export function isFullyDeepDived(listing: StoredListing): boolean {
+  return Boolean(listing.deepDive?.propertyFetchedAt && listing.deepDive?.avmFetchedAt);
+}
+
+export function selectDeepDiveCandidates(
+  ranked: ScoredListing[],
+  limit: number,
+  opts: { savedOnly?: boolean; force?: boolean } = {}
+): DeepDiveSelection {
+  const clusters = buildListingClusters(ranked);
+  const byId = new Map(ranked.map((r) => [r.listing.id, r]));
+
+  // Track clusters where any unit has already been fully deep-dived
+  const doneClusters = new Set<string>();
+  if (!opts.force) {
+    for (const item of ranked) {
+      if (isFullyDeepDived(item.listing)) {
+        const meta = clusters.get(item.listing.id);
+        if (meta) doneClusters.add(meta.clusterId);
+      }
+    }
+  }
+
+  const selected: Array<{ item: ScoredListing; cluster: ClusterMeta }> = [];
+  const skippedDuplicates: Array<{ item: ScoredListing; representedBy: string }> = [];
+  const chosenClusterRep = new Map<string, string>();
+  const skippedDoneClusters = new Set<string>();
+
+  for (const item of ranked) {
+    const status = item.listing.triage?.status ?? "new";
+    if (status === "hidden") continue;
+    if (opts.savedOnly && status !== "saved") continue;
+
+    const cluster = clusters.get(item.listing.id)!;
+
+    if (doneClusters.has(cluster.clusterId)) {
+      skippedDoneClusters.add(cluster.clusterId);
+      continue;
+    }
+
+    const existingRep = chosenClusterRep.get(cluster.clusterId);
+    if (existingRep) {
+      skippedDuplicates.push({ item, representedBy: existingRep });
+      continue;
+    }
+
+    if (selected.length >= limit) continue;
+
+    // Prefer a saved unit within the same cluster if one exists
+    let rep = item;
+    if (cluster.size > 1 && status !== "saved") {
+      const savedMember = cluster.memberIds
+        .map((id) => byId.get(id))
+        .find((m) => m && m.listing.triage?.status === "saved");
+      if (savedMember) {
+        rep = savedMember;
+      }
+    }
+
+    chosenClusterRep.set(cluster.clusterId, rep.listing.formattedAddress);
+    selected.push({ item: rep, cluster });
+    if (rep.listing.id !== item.listing.id) {
+      skippedDuplicates.push({ item, representedBy: rep.listing.formattedAddress });
+    }
+  }
+
+  return {
+    selected,
+    skippedDuplicates,
+    alreadyCoveredClusters: skippedDoneClusters.size,
+  };
+}

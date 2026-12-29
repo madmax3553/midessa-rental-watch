@@ -3,10 +3,15 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
 import type {
+  DeepDiveRecord,
   EnrichmentRecord,
   FiberStatus,
   ListingRecord,
+  OwnerType,
   PollRunRecord,
+  PropertyRecordDetails,
+  RentComp,
+  RentEstimateRecord,
   StoredListing,
   TriageRecord,
   TriageStatus,
@@ -96,6 +101,25 @@ export class RentalStore {
         status TEXT NOT NULL DEFAULT 'new',
         notes TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS listing_deep_dives (
+        listing_id TEXT PRIMARY KEY,
+        property_fetched_at TEXT,
+        hoa_fee REAL,
+        owner_name TEXT,
+        owner_type TEXT,
+        owner_occupied INTEGER,
+        owner_mailing_state TEXT,
+        last_sale_date TEXT,
+        last_sale_price REAL,
+        property_raw_json TEXT,
+        avm_fetched_at TEXT,
+        avm_rent REAL,
+        avm_rent_low REAL,
+        avm_rent_high REAL,
+        avm_comps TEXT NOT NULL DEFAULT '[]',
+        avm_raw_json TEXT
       );
     `);
 
@@ -352,6 +376,99 @@ export class RentalStore {
     };
   }
 
+  getDeepDive(listingId: string): DeepDiveRecord | null {
+    const row = this.db
+      .query<any, [string]>("SELECT * FROM listing_deep_dives WHERE listing_id = ?")
+      .get(listingId);
+    if (!row) return null;
+    return this.rowToDeepDive(row);
+  }
+
+  savePropertyDeepDive(
+    listingId: string,
+    details: PropertyRecordDetails | null,
+    nowIso = new Date().toISOString()
+  ): void {
+    this.db
+      .query(
+        `INSERT INTO listing_deep_dives (
+          listing_id, property_fetched_at, hoa_fee, owner_name, owner_type,
+          owner_occupied, owner_mailing_state, last_sale_date, last_sale_price,
+          property_raw_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(listing_id) DO UPDATE SET
+          property_fetched_at = excluded.property_fetched_at,
+          hoa_fee = excluded.hoa_fee,
+          owner_name = excluded.owner_name,
+          owner_type = excluded.owner_type,
+          owner_occupied = excluded.owner_occupied,
+          owner_mailing_state = excluded.owner_mailing_state,
+          last_sale_date = excluded.last_sale_date,
+          last_sale_price = excluded.last_sale_price,
+          property_raw_json = excluded.property_raw_json`
+      )
+      .run(
+        listingId,
+        nowIso,
+        details?.hoaFee ?? null,
+        details?.ownerName ?? null,
+        details?.ownerType ?? null,
+        details?.ownerOccupied == null ? null : details.ownerOccupied ? 1 : 0,
+        details?.ownerMailingState ?? null,
+        details?.lastSaleDate ?? null,
+        details?.lastSalePrice ?? null,
+        details?.rawJson ?? null
+      );
+
+    if (details) {
+      const existing = this.getEnrichment(listingId);
+      this.saveEnrichment({
+        listingId,
+        floorCount: details.floorCount ?? existing?.floorCount ?? null,
+        hasGarage: details.hasGarage ?? existing?.hasGarage ?? null,
+        garageSpaces: details.garageSpaces ?? existing?.garageSpaces ?? null,
+        garageType: details.garageType ?? existing?.garageType ?? null,
+        workDriveMinutes: existing?.workDriveMinutes ?? null,
+        workDistanceMiles: existing?.workDistanceMiles ?? null,
+        airportDriveMinutes: existing?.airportDriveMinutes ?? null,
+        airportDistanceMiles: existing?.airportDistanceMiles ?? null,
+        fiberStatus: existing?.fiberStatus ?? "unknown",
+        fiberProviders: existing?.fiberProviders ?? [],
+        enrichedAt: existing?.enrichedAt ?? nowIso,
+      });
+    }
+  }
+
+  saveAvmDeepDive(
+    listingId: string,
+    avm: RentEstimateRecord | null,
+    nowIso = new Date().toISOString()
+  ): void {
+    this.db
+      .query(
+        `INSERT INTO listing_deep_dives (
+          listing_id, avm_fetched_at, avm_rent, avm_rent_low, avm_rent_high,
+          avm_comps, avm_raw_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(listing_id) DO UPDATE SET
+          avm_fetched_at = excluded.avm_fetched_at,
+          avm_rent = excluded.avm_rent,
+          avm_rent_low = excluded.avm_rent_low,
+          avm_rent_high = excluded.avm_rent_high,
+          avm_comps = excluded.avm_comps,
+          avm_raw_json = excluded.avm_raw_json`
+      )
+      .run(
+        listingId,
+        nowIso,
+        avm?.rent ?? null,
+        avm?.rentRangeLow ?? null,
+        avm?.rentRangeHigh ?? null,
+        JSON.stringify(avm?.comps ?? []),
+        avm?.rawJson ?? null
+      );
+  }
+
   getActiveListings(): StoredListing[] {
     const rows = this.db
       .query<any, []>(
@@ -360,10 +477,15 @@ export class RentalStore {
           e.work_drive_minutes, e.work_distance_miles,
           e.airport_drive_minutes, e.airport_distance_miles,
           e.fiber_status, e.fiber_providers, e.enriched_at,
-          t.status AS triage_status, t.notes AS triage_notes, t.updated_at AS triage_updated_at
+          t.status AS triage_status, t.notes AS triage_notes, t.updated_at AS triage_updated_at,
+          d.property_fetched_at, d.hoa_fee, d.owner_name, d.owner_type,
+          d.owner_occupied, d.owner_mailing_state, d.last_sale_date, d.last_sale_price,
+          d.property_raw_json, d.avm_fetched_at, d.avm_rent, d.avm_rent_low,
+          d.avm_rent_high, d.avm_comps, d.avm_raw_json
         FROM listings l
         LEFT JOIN enrichments e ON e.listing_id = l.id
         LEFT JOIN listing_triage t ON t.listing_id = l.id
+        LEFT JOIN listing_deep_dives d ON d.listing_id = l.id
         WHERE l.active = 1`
       )
       .all();
@@ -407,7 +529,42 @@ export class RentalStore {
             updatedAt: r.triage_updated_at,
           }
         : null,
+      deepDive:
+        r.property_fetched_at || r.avm_fetched_at
+          ? this.rowToDeepDive({ ...r, listing_id: r.id })
+          : null,
     }));
+  }
+
+  private rowToDeepDive(r: any): DeepDiveRecord {
+    let comps: RentComp[] = [];
+    try {
+      const parsed = JSON.parse(r.avm_comps ?? "[]");
+      if (Array.isArray(parsed)) comps = parsed;
+    } catch {
+      comps = [];
+    }
+    return {
+      listingId: r.listing_id,
+      propertyFetchedAt: r.property_fetched_at ?? null,
+      hoaFee: r.hoa_fee ?? null,
+      ownerName: r.owner_name ?? null,
+      ownerType: (r.owner_type ?? null) as OwnerType | null,
+      ownerOccupied:
+        r.owner_occupied === null || r.owner_occupied === undefined
+          ? null
+          : Boolean(r.owner_occupied),
+      ownerMailingState: r.owner_mailing_state ?? null,
+      lastSaleDate: r.last_sale_date ?? null,
+      lastSalePrice: r.last_sale_price ?? null,
+      propertyRawJson: r.property_raw_json ?? null,
+      avmFetchedAt: r.avm_fetched_at ?? null,
+      avmRent: r.avm_rent ?? null,
+      avmRentLow: r.avm_rent_low ?? null,
+      avmRentHigh: r.avm_rent_high ?? null,
+      avmComps: comps,
+      avmRawJson: r.avm_raw_json ?? null,
+    };
   }
 
   private rowToEnrichment(r: any): EnrichmentRecord {

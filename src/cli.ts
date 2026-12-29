@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, PROJECT_ROOT } from "./config.ts";
 import { RentalStore } from "./db.ts";
+import { runBatchDeepDive } from "./deepDive.ts";
 import { renderHtmlDigest, renderMarkdownDigest } from "./digest.ts";
 import { sendResendEmail } from "./notify.ts";
 import { formatDateLocal, runPoll } from "./poll.ts";
@@ -18,8 +19,10 @@ function parseArgs(argv: string[]) {
   const command = argv[0] ?? "help";
   const dryRun = argv.includes("--dry-run");
   const force = argv.includes("--force");
+  const savedOnly = argv.includes("--saved");
   const allZips = argv.includes("--all-zips");
-  const limit = Number(readFlag(argv, "--limit") ?? 20);
+  const defaultLimit = command === "deep-dive" ? 5 : 20;
+  const limit = Number(readFlag(argv, "--limit") ?? defaultLimit);
   const host = readFlag(argv, "--host") ?? process.env.MRW_UI_HOST ?? "127.0.0.1";
   const port = Number(readFlag(argv, "--port") ?? 3456);
   const sort = (readFlag(argv, "--sort") ?? "score").toLowerCase();
@@ -46,7 +49,7 @@ function parseArgs(argv: string[]) {
       .filter(Boolean);
   }
 
-  return { command, dryRun, force, limit, host, port, sort, sortDir, overrides };
+  return { command, dryRun, force, savedOnly, limit, host, port, sort, sortDir, overrides };
 }
 
 function sortScoredListings(
@@ -192,6 +195,8 @@ Commands:
   bun run digest [--dry-run]            Build daily Markdown/HTML digest & email via Resend
   bun run run [--dry-run] [--force]     Run poll + digest (for daily systemd timer)
   bun run list [flags]                  Filter & rank local SQLite dump (0 API calls)
+  bun run deep-dive [--limit 5] [--saved] [--dry-run] [--force]
+                                        Deep-dive top distinct homes (Property Records + Rent AVM/comps, deduped by complex)
   bun run ui [--host 127.0.0.1] [--port 3456]  Launch browser UI for browsing & triage (0 API calls)
 
 List flags:
@@ -207,7 +212,7 @@ List flags:
 }
 
 async function main(): Promise<void> {
-  const { command, dryRun, force, limit, host, port, sort, sortDir, overrides } = parseArgs(
+  const { command, dryRun, force, savedOnly, limit, host, port, sort, sortDir, overrides } = parseArgs(
     process.argv.slice(2)
   );
   if (command === "help" || command === "--help" || command === "-h") {
@@ -233,6 +238,8 @@ async function main(): Promise<void> {
         sortDir
       );
       printTable(ranked.slice(0, limit), config);
+    } else if (command === "deep-dive") {
+      await runBatchDeepDive(config, store, { limit, dryRun, savedOnly, force, overrides });
     } else if (command === "ui") {
       await startUiServer(config, store, port, host);
     } else {

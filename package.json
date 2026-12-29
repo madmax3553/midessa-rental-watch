@@ -8,6 +8,7 @@
     "digest": "bun run src/cli.ts digest",
     "run": "bun run src/cli.ts run",
     "list": "bun run src/cli.ts list",
+    "deep-dive": "bun run src/cli.ts deep-dive",
     "ui": "bun run src/cli.ts ui",
     "ui:lan": "bun run src/cli.ts ui --host 0.0.0.0",
     "typecheck": "bunx tsc --noEmit"

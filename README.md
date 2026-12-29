@@ -37,7 +37,12 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run list --zip 79765
    bun run list --sort price --asc              # sort by: score, price, work, airport, sqft, lot, beds, dom, newest
 
-   # Browser UI for browsing, triaging, manual polling, and photo galleries (0 API calls unless you click Poll RentCast):
+   # Deep-dive top distinct homes (Property Records + Rent AVM/comps, deduped by building/complex, cached in SQLite):
+   bun run deep-dive --limit 5 --dry-run        # preview selected homes & skipped complex duplicates (0 API calls)
+   bun run deep-dive --limit 5                  # run 2 calls/home (max 10 calls) on top 5 distinct homes
+   bun run deep-dive --saved                    # deep-dive only saved listings
+
+   # Browser UI for browsing, triaging, manual polling, deep dives, and photo galleries (0 API calls unless clicked):
    bun run ui                                   # http://127.0.0.1:3456 (override with --host / --port)
    bun run ui:lan                               # http://0.0.0.0:3456 (reachable on LAN)
    ```
