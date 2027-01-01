@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
 import type { RentalStore } from "./db.ts";
 import { runSingleDeepDive } from "./deepDive.ts";
@@ -41,6 +41,29 @@ function getGalleryFiles(listingId: string): string[] {
   const legacy = legacyCustomThumbPath(listingId);
   if (existsSync(legacy)) return [legacy];
   return [];
+}
+
+function promoteGalleryPhoto(listingId: string, keyIndex: number): boolean {
+  const files = getGalleryFiles(listingId);
+  if (files.length === 0 || !Number.isInteger(keyIndex) || keyIndex < 0 || keyIndex >= files.length) {
+    return false;
+  }
+  if (keyIndex === 0 || files.length === 1) return true;
+
+  const dir = galleryDir(listingId);
+  if (!existsSync(dir)) return false;
+
+  const ordered = [files[keyIndex]!, ...files.filter((_, i) => i !== keyIndex)];
+  const tempPaths = ordered.map((src, i) => {
+    const ext = (extname(src) || ".jpg").toLowerCase();
+    const tmp = resolve(dir, `tmp_reorder_${i}_${Date.now()}${ext}`);
+    renameSync(src, tmp);
+    return { tmp, ext };
+  });
+  tempPaths.forEach(({ tmp, ext }, i) => {
+    renameSync(tmp, resolve(dir, `${i}${ext}`));
+  });
+  return true;
 }
 
 function normalizeAddr(s: string): string {
@@ -1126,6 +1149,222 @@ function renderUiHtml(): string {
       margin-right: 4px;
     }
     .thumb-pill .ico { margin-right: 0; }
+
+    .address.clickable { cursor: pointer; }
+    .address.clickable:hover { color: var(--accent); text-decoration: underline; }
+    .thumb-link { cursor: pointer; }
+
+    .detail-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 950;
+    }
+    .detail-backdrop.open { display: flex; }
+    .detail-modal {
+      width: 100%;
+      max-width: 1080px;
+      max-height: 92vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .detail-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+    }
+    .detail-topbar-left { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+    .detail-topbar-price { font-size: 20px; font-weight: 800; color: var(--accent); }
+    .detail-topbar-addr { font-size: 15px; font-weight: 700; color: var(--text); }
+    .detail-topbar-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .detail-scroll {
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .detail-gallery {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .detail-stage {
+      position: relative;
+      width: 100%;
+      height: 400px;
+      max-height: 52vh;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .detail-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .detail-stage-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 18, 25, 0.72);
+      color: #fff;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .detail-stage-nav:hover { background: rgba(15, 18, 25, 0.92); }
+    .detail-stage-nav.prev { left: 12px; }
+    .detail-stage-nav.next { right: 12px; }
+    .detail-stage-overlay {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .detail-stage-overlay > * { pointer-events: auto; }
+    .detail-stage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(15, 18, 25, 0.8);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .detail-stage-pill:hover { background: rgba(15, 18, 25, 0.95); }
+    .detail-stage-pill.is-key {
+      background: var(--green-soft);
+      color: var(--green);
+      border-color: var(--green-border);
+      cursor: default;
+    }
+    .detail-strip {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .detail-strip-item {
+      position: relative;
+      flex: 0 0 88px;
+      height: 60px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+      background: #0b0d12;
+    }
+    .detail-strip-item.active { border-color: var(--accent); }
+    .detail-strip-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .detail-strip-key {
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      background: rgba(15, 18, 25, 0.82);
+      color: var(--amber);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .detail-grid { grid-template-columns: 1fr; }
+      .detail-stage { height: 260px; }
+    }
+    .detail-section {
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .detail-section h3 {
+      margin: 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .detail-facts {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+      gap: 8px;
+    }
+    .detail-fact {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .detail-fact-label { font-size: 11px; color: var(--muted); }
+    .detail-fact-val { font-size: 14px; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .detail-map {
+      width: 100%;
+      height: 210px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    .detail-textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 9px;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    .detail-col { display: flex; flex-direction: column; gap: 14px; }
   </style>
 </head>
 <body>
@@ -1206,6 +1445,19 @@ function renderUiHtml(): string {
     </div>
   </div>
 
+  <div class="detail-backdrop" id="detail-modal" aria-hidden="true">
+    <div class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div class="detail-topbar">
+        <div class="detail-topbar-left">
+          <span class="detail-topbar-price" id="detail-price"></span>
+          <span class="detail-topbar-addr" id="detail-title"></span>
+        </div>
+        <div class="detail-topbar-actions" id="detail-topbar-actions"></div>
+      </div>
+      <div class="detail-scroll" id="detail-body"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1228,6 +1480,8 @@ function renderUiHtml(): string {
       meta: null,
       reviewer: "",
       highlightedId: null,
+      detailId: null,
+      detailPhotoIdx: 0,
       tab: "active",
       selectedZips: new Set(),
       search: "",
@@ -1375,6 +1629,7 @@ function renderUiHtml(): string {
           localStorage.setItem("mrw-reviewer", state.reviewer);
           renderReviewerSwitcher();
           renderList();
+          if (state.detailId) renderDetailModal();
         });
       });
     }
@@ -1932,7 +2187,7 @@ function renderUiHtml(): string {
           }
           if (l.agentWebsite) {
             contactParts.push(
-              '<a href="' + esc(normalizeUrl(l.agentWebsite)) + '" target="_blank" rel="noopener noreferrer">Agent site ↗</a>'
+              '<a href="' + esc(normalizeUrl(l.agentWebsite)) + '" target="mrw-external">Agent site ↗</a>'
             );
           }
 
@@ -2019,9 +2274,9 @@ function renderUiHtml(): string {
           return (
             '<div class="card status-' + esc(st) + (off ? " is-off-market" : "") + (l.id === state.highlightedId ? " highlighted" : "") + '" data-id="' + esc(l.id) + '">' +
               '<div class="thumb-wrap">' +
-                '<a class="thumb-link" href="' + esc(zillowHref) + '" target="_blank" rel="noopener noreferrer" title="Open on Zillow">' +
+                '<div class="thumb-link" data-open-detail title="Open listing details &amp; photo gallery">' +
                   '<img class="thumb-img" src="' + esc(thumbUrl) + '" alt="' + esc(l.formattedAddress) + '" loading="lazy" />' +
-                "</a>" +
+                "</div>" +
                 (showPin ? '<span class="thumb-pin" title="Property location"></span>' : "") +
                 (photoCount > 1
                   ? '<button class="thumb-nav prev" type="button" data-nav="-1" title="Previous photo">‹</button>' +
@@ -2030,12 +2285,12 @@ function renderUiHtml(): string {
                   : "") +
                 '<div class="thumb-overlay">' +
                   '<button class="thumb-pill" type="button" data-set-photo title="Paste a Zillow photo URL or clear cached photos">' + ICONS.camera + '</button>' +
-                  '<a class="thumb-pill" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
+                  '<a class="thumb-pill" href="' + esc(item.links.streetView) + '" target="mrw-external">Street View ↗</a>' +
                 "</div>" +
               "</div>" +
               '<div class="card-body">' +
                 '<div class="card-top">' +
-                  '<div class="address">' + esc(l.formattedAddress) + "</div>" +
+                  '<div class="address clickable" data-open-detail title="Open listing details">' + esc(l.formattedAddress) + "</div>" +
                   '<div class="price-wrap">' +
                     (dropped
                       ? '<span class="price-drop">-$' + Math.round(l.previousPrice - l.price) + "/mo</span>"
@@ -2060,11 +2315,11 @@ function renderUiHtml(): string {
                   : "") +
                 '<div class="actions-row">' +
                   '<div class="links">' +
-                    '<a class="link-btn" href="' + esc(zillowHref) + '" target="_blank" rel="noopener noreferrer">Zillow ↗</a>' +
-                    '<a class="link-btn secondary" href="' + esc(item.links.googleMaps) + '" target="_blank" rel="noopener noreferrer">Maps ↗</a>' +
-                    '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
-                    '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="_blank" rel="noopener noreferrer">Google ↗</a>' +
-                    '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="_blank" rel="noopener noreferrer">AT&amp;T Fiber ↗</a>' +
+                    '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+                    '<a class="link-btn secondary" href="' + esc(item.links.googleMaps) + '" target="mrw-external">Maps ↗</a>' +
+                    '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="mrw-external">Street View ↗</a>' +
+                    '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="mrw-external">Google ↗</a>' +
+                    '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="mrw-external">AT&amp;T Fiber ↗</a>' +
                     '<button class="link-btn secondary" type="button" data-share title="Copy direct link to this listing">' + ICONS.share + 'Share</button>' +
                     deepDiveBtnHtml +
                   "</div>" +
@@ -2101,6 +2356,13 @@ function renderUiHtml(): string {
         const statusEl = card.querySelector(".notes-status");
         const revInput = card.querySelector(".review-note-input");
         const revStatusEl = card.querySelector(".review-status");
+
+        card.querySelectorAll("[data-open-detail]").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            e.preventDefault();
+            openDetail(id, true);
+          });
+        });
 
         card.querySelector("[data-share]")?.addEventListener("click", () => {
           const item = state.items.find((i) => i.listing.id === id);
@@ -2240,6 +2502,428 @@ function renderUiHtml(): string {
       });
     }
 
+    async function setKeyPhoto(listingId, keyIndex) {
+      const res = await fetch("/api/thumb/" + encodeURIComponent(listingId), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyIndex }),
+      });
+      if (!res.ok) {
+        showToast("Could not update key photo");
+        return false;
+      }
+      state.thumbIdx[listingId] = 0;
+      state.thumbBust[listingId] = Date.now();
+      state.detailPhotoIdx = 0;
+      showToast("Key photo updated!");
+      return true;
+    }
+
+    function openDetail(id, pushUrl = true) {
+      const item = state.items.find((i) => i.listing.id === id);
+      if (!item) return;
+      state.detailId = id;
+      state.detailPhotoIdx = state.thumbIdx[id] || 0;
+      if (pushUrl) {
+        const nextUrl = "/?listing=" + encodeURIComponent(id);
+        history.pushState({ listing: id }, "", nextUrl);
+      }
+      renderDetailModal();
+      const modal = document.getElementById("detail-modal");
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeDetail(pushUrl = true) {
+      if (!state.detailId) return;
+      state.detailId = null;
+      const modal = document.getElementById("detail-modal");
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+      if (pushUrl) {
+        const nextUrl = state.tab && state.tab !== "active" ? "/?tab=" + encodeURIComponent(state.tab) : "/";
+        history.pushState({}, "", nextUrl);
+      }
+      renderList();
+    }
+
+    function renderDetailModal() {
+      const item = state.items.find((i) => i.listing.id === state.detailId);
+      if (!item) return;
+      const l = item.listing;
+      const e = l.enrichment;
+      const dd = l.deepDive;
+      const st = getStatus(item);
+      const off = isOffMarket(item);
+      const photoCount = item.photoCount || 0;
+      const pIdx = photoCount > 0 ? ((state.detailPhotoIdx % photoCount) + photoCount) % photoCount : 0;
+      state.detailPhotoIdx = pIdx;
+      const zillowHref = "/api/zillow/" + encodeURIComponent(l.id);
+      const reviewers = getReviewers();
+      const myRev = getReview(item, state.reviewer);
+      const combined = getCombinedRating(item);
+      const agree = getAgreementInfo(item);
+
+      document.getElementById("detail-price").textContent = fmtMoney(l.price);
+      document.getElementById("detail-title").textContent = l.formattedAddress;
+      document.getElementById("detail-topbar-actions").innerHTML =
+        '<button class="link-btn secondary" type="button" id="detail-share-btn">' + ICONS.share + 'Share</button>' +
+        '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+        '<button class="triage-btn" type="button" id="detail-close-btn">✕ Close</button>';
+
+      const stripHtml =
+        photoCount > 1
+          ? '<div class="detail-strip">' +
+              Array.from({ length: photoCount }, (_, i) =>
+                '<button class="detail-strip-item ' + (i === pIdx ? "active" : "") + '" type="button" data-detail-thumb="' + i + '">' +
+                  '<img src="' + esc(buildThumbSrc(l.id, i)) + '" alt="Photo ' + (i + 1) + '" loading="lazy" />' +
+                  (i === 0 ? '<span class="detail-strip-key">★ Key</span>' : "") +
+                "</button>"
+              ).join("") +
+            "</div>"
+          : "";
+
+      const keyBtnHtml =
+        photoCount > 1
+          ? pIdx === 0
+            ? '<span class="detail-stage-pill is-key">★ Key Photo</span>'
+            : '<button class="detail-stage-pill" type="button" id="detail-set-key">★ Set as Key Photo</button>'
+          : "";
+
+      const facts = [
+        ["Beds", l.bedrooms ?? "—"],
+        ["Baths", l.bathrooms ?? "—"],
+        ["Sqft", l.squareFootage ? l.squareFootage.toLocaleString() : "—"],
+        ["Lot", l.lotSize ? l.lotSize.toLocaleString() + " sqft" : "—"],
+        ["Year Built", l.yearBuilt ?? "—"],
+        ["Type", l.propertyType || "—"],
+        ["Stories", e?.floorCount ? e.floorCount + "-story" : "—"],
+        ["Garage", e?.hasGarage === true ? (e.garageSpaces ? e.garageSpaces + "-car" : "Yes") : e?.hasGarage === false ? "No" : "—"],
+        ["Days on Market", l.daysOnMarket != null ? l.daysOnMarket + "d" : "—"],
+        ["Listed", l.listedDate ? String(l.listedDate).slice(0, 10) : "—"],
+      ];
+
+      const missingCalls = (dd?.propertyFetchedAt ? 0 : 1) + (dd?.avmFetchedAt ? 0 : 1);
+      let deepDiveSection = "";
+      if (dd) {
+        const ddRows = [];
+        if (dd.avmRent) {
+          const diff = Math.round(l.price - dd.avmRent);
+          const range = dd.avmRentLow && dd.avmRentHigh
+            ? " ($" + Math.round(dd.avmRentLow).toLocaleString() + "–$" + Math.round(dd.avmRentHigh).toLocaleString() + ")"
+            : "";
+          ddRows.push("<div><strong>RentCast AVM:</strong> $" + Math.round(dd.avmRent).toLocaleString() + "/mo (" + (diff >= 0 ? "+" : "") + "$" + diff + ")" + range + "</div>");
+        }
+        if (dd.hoaFee != null) ddRows.push("<div><strong>HOA:</strong> $" + Math.round(dd.hoaFee).toLocaleString() + "/mo</div>");
+        if (dd.ownerName) {
+          const tags = [dd.ownerType, dd.ownerMailingState].filter(Boolean).join(", ");
+          ddRows.push("<div><strong>Owner:</strong> " + esc(dd.ownerName) + (tags ? " (" + esc(tags) + ")" : "") + "</div>");
+        }
+        if (dd.lastSalePrice != null) {
+          const yr = dd.lastSaleDate ? String(dd.lastSaleDate).slice(0, 4) : "";
+          ddRows.push("<div><strong>Last Sale:</strong> $" + Math.round(dd.lastSalePrice).toLocaleString() + (yr ? " (" + yr + ")" : "") + "</div>");
+        }
+        const compsHtml =
+          dd.avmComps && dd.avmComps.length
+            ? '<details class="deep-dive-comps" open><summary>' + dd.avmComps.length + " Rent Comps</summary><ul>" +
+                dd.avmComps
+                  .slice(0, 6)
+                  .map((c) => {
+                    const bits = [esc(c.formattedAddress), "$" + Math.round(c.price).toLocaleString() + "/mo"];
+                    if (c.bedrooms != null || c.bathrooms != null) bits.push((c.bedrooms ?? "?") + "bd/" + (c.bathrooms ?? "?") + "ba");
+                    if (c.squareFootage) bits.push(c.squareFootage.toLocaleString() + " sqft");
+                    if (c.distance != null) bits.push(c.distance.toFixed(2) + " mi");
+                    return "<li>" + bits.join(" · ") + "</li>";
+                  })
+                  .join("") +
+              "</ul></details>"
+            : "";
+        deepDiveSection =
+          '<div class="detail-section"><h3>Deep Dive &amp; Market Comps</h3>' +
+            ddRows.join("") +
+            compsHtml +
+            (missingCalls > 0
+              ? '<div><button class="deep-dive-btn" type="button" id="detail-deep-dive" data-calls="' + missingCalls + '">' + ICONS.search + 'Finish Deep Dive (' + missingCalls + ' call)</button></div>'
+              : "") +
+          "</div>";
+      } else {
+        deepDiveSection =
+          '<div class="detail-section"><h3>Deep Dive &amp; Market Comps</h3>' +
+            '<div class="compare-col-empty">Fetch RentCast Property Records (HOA, owner, last sale) + Rent AVM &amp; nearby comps.</div>' +
+            '<div><button class="deep-dive-btn" type="button" id="detail-deep-dive" data-calls="2">' + ICONS.search + 'Run Deep Dive (2 calls)</button></div>' +
+          "</div>";
+      }
+
+      const dLat = 0.008;
+      const dLon = 0.012;
+      const osmBbox = [
+        (l.longitude - dLon).toFixed(5),
+        (l.latitude - dLat).toFixed(5),
+        (l.longitude + dLon).toFixed(5),
+        (l.latitude + dLat).toFixed(5),
+      ].join(",");
+      const osmSrc =
+        "https://www.openstreetmap.org/export/embed.html?bbox=" +
+        encodeURIComponent(osmBbox) +
+        "&layer=mapnik&marker=" +
+        encodeURIComponent(l.latitude + "," + l.longitude);
+
+      const myStarsHtml = [1, 2, 3, 4, 5]
+        .map(
+          (n) =>
+            '<button class="star-btn ' +
+            (myRev.rating && n <= myRev.rating ? "active" : "") +
+            '" type="button" data-detail-rate="' +
+            n +
+            '" title="Rate ' +
+            n +
+            '/5">★</button>'
+        )
+        .join("");
+
+      const partnerCardsHtml = reviewers
+        .filter((n) => n !== state.reviewer)
+        .map((name) => {
+          const rev = getReview(item, name);
+          return (
+            '<div class="detail-section">' +
+              '<div class="compare-col-head"><span>' + esc(name) + ' Review</span><span class="partner-stars">' +
+                (rev.rating ? "★ " + rev.rating + "/5" : "Not rated yet") +
+              "</span></div>" +
+              (rev.notes && rev.notes.trim()
+                ? '<div class="compare-col-note">' + esc(rev.notes) + "</div>"
+                : '<div class="compare-col-empty">No thoughts added yet</div>') +
+            "</div>"
+          );
+        })
+        .join("");
+
+      const contactParts = [];
+      if (l.agentName) contactParts.push("<span><strong>" + esc(l.agentName) + "</strong></span>");
+      if (l.agentPhone) contactParts.push('<a href="tel:' + esc(l.agentPhone) + '">' + esc(fmtPhone(l.agentPhone)) + "</a>");
+      if (l.agentEmail) contactParts.push('<a href="mailto:' + esc(l.agentEmail) + '">' + esc(l.agentEmail) + "</a>");
+      if (l.agentWebsite) contactParts.push('<a href="' + esc(normalizeUrl(l.agentWebsite)) + '" target="mrw-external">Agent site ↗</a>');
+
+      document.getElementById("detail-body").innerHTML =
+        '<div class="detail-gallery">' +
+          '<div class="detail-stage">' +
+            '<img src="' + esc(buildThumbSrc(l.id, pIdx)) + '" alt="' + esc(l.formattedAddress) + '" />' +
+            (photoCount > 1
+              ? '<button class="detail-stage-nav prev" type="button" data-detail-nav="-1" title="Previous photo">‹</button>' +
+                '<button class="detail-stage-nav next" type="button" data-detail-nav="1" title="Next photo">›</button>'
+              : "") +
+            '<div class="detail-stage-overlay">' +
+              '<div style="display:flex;gap:7px;align-items:center;">' +
+                (photoCount > 0 ? '<span class="detail-stage-pill">' + (pIdx + 1) + " / " + photoCount + "</span>" : '<span class="detail-stage-pill">Satellite Preview</span>') +
+                keyBtnHtml +
+              "</div>" +
+              '<button class="detail-stage-pill" type="button" id="detail-set-photo">' + ICONS.camera + (photoCount > 0 ? " Replace / Clear" : " Add Photo URL") + "</button>" +
+            "</div>" +
+          "</div>" +
+          stripHtml +
+        "</div>" +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+          '<div class="badges" style="margin:0;">' +
+            '<span class="badge score">Score ' + item.score + "</span>" +
+            (st === "off_market" ? '<span class="badge off_market">Off Market</span>' : !l.active ? '<span class="badge off_market">Off Market (delisted)</span>' : "") +
+            (combined != null ? '<span class="badge deal-fair">★ ' + combined.toFixed(1) + "/5</span>" : "") +
+            (agree.label !== "Unrated" ? '<span class="badge ' + esc(agree.cls) + '">' + esc(agree.label) + "</span>" : "") +
+            (item.clusterSize > 1 ? '<span class="badge complex">Complex: ' + item.clusterSize + " units</span>" : "") +
+            (e?.fiberStatus === "fiber_likely" ? '<span class="badge fiber">Fiber likely</span>' : "") +
+          "</div>" +
+          '<div class="triage-btns">' +
+            '<button class="triage-btn ' + (st === "saved" ? "active-saved" : "") + '" data-detail-status="saved">★ Save</button>' +
+            '<button class="triage-btn ' + (st === "contacted" ? "active-contacted" : "") + '" data-detail-status="contacted">✉ Contacted</button>' +
+            '<button class="triage-btn ' + (st === "off_market" ? "active-off_market" : "") + '" data-detail-status="off_market">' + ICONS.ban + 'Off Market</button>' +
+            '<button class="triage-btn ' + (st === "hidden" ? "active-hidden" : "") + '" data-detail-status="hidden">✕ Hide</button>' +
+          "</div>" +
+        "</div>" +
+        '<div class="detail-grid">' +
+          '<div class="detail-col">' +
+            '<div class="detail-section"><h3>Facts &amp; Specs</h3><div class="detail-facts">' +
+              facts.map(([k, v]) => '<div class="detail-fact"><div class="detail-fact-label">' + esc(k) + '</div><div class="detail-fact-val">' + esc(v) + "</div></div>").join("") +
+            "</div></div>" +
+            '<div class="detail-section"><h3>Commute &amp; Internet</h3>' +
+              '<div><strong>' + esc(state.meta.workLabel) + ":</strong> " + (e?.workDriveMinutes != null ? e.workDriveMinutes + " min" + (e.workDistanceMiles != null ? " (" + e.workDistanceMiles.toFixed(1) + " mi)" : "") : "Unknown") + "</div>" +
+              '<div><strong>' + esc(state.meta.airportLabel) + ":</strong> " + (e?.airportDriveMinutes != null ? e.airportDriveMinutes + " min" + (e.airportDistanceMiles != null ? " (" + e.airportDistanceMiles.toFixed(1) + " mi)" : "") : "Unknown") + "</div>" +
+              '<div><strong>Internet:</strong> ' + (e?.fiberStatus === "fiber_likely" ? "Fiber likely" + (e.fiberProviders?.length ? " (" + esc(e.fiberProviders.join(", ")) + ")" : "") : "Unknown / check AT&amp;T") + "</div>" +
+            "</div>" +
+            deepDiveSection +
+            '<div class="detail-section"><h3>Location &amp; Links</h3>' +
+              '<iframe class="detail-map" loading="lazy" referrerpolicy="no-referrer" src="' + esc(osmSrc) + '"></iframe>' +
+              '<div class="links">' +
+                '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+                '<a class="link-btn secondary" href="' + esc(item.links.googleMaps) + '" target="mrw-external">Maps ↗</a>' +
+                '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="mrw-external">Street View ↗</a>' +
+                '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="mrw-external">Google ↗</a>' +
+                '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="mrw-external">AT&amp;T Fiber ↗</a>' +
+              "</div>" +
+              (contactParts.length ? '<div class="contact" style="margin:2px 0 0;">Contact: ' + contactParts.join(" · ") + "</div>" : "") +
+            "</div>" +
+          "</div>" +
+          '<div class="detail-col">' +
+            '<div class="detail-section" style="border-color:var(--accent-border);">' +
+              '<div class="compare-col-head"><span>' + esc(state.reviewer) + ' (you)</span><span class="stars-row">' + myStarsHtml + "</span></div>" +
+              '<textarea class="detail-textarea" id="detail-my-note" placeholder="Write your thoughts on this home...">' + esc(myRev.notes || "") + "</textarea>" +
+              '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;color:var(--muted);">Auto-saves when you click away</span><span class="review-status" id="detail-my-status"></span></div>' +
+            "</div>" +
+            partnerCardsHtml +
+            '<div class="detail-section">' +
+              '<h3>Shared Notes</h3>' +
+              '<textarea class="detail-textarea" id="detail-shared-note" placeholder="Tour dates, landlord notes, deposit, pet policy...">' + esc(getNotes(item)) + "</textarea>" +
+              '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;color:var(--muted);">Shared by ' + esc(reviewers.join(" & ")) + '</span><span class="notes-status" id="detail-shared-status"></span></div>' +
+            "</div>" +
+          "</div>" +
+        "</div>";
+
+      // Wire detail modal interactions
+      document.getElementById("detail-close-btn")?.addEventListener("click", () => closeDetail(true));
+      document.getElementById("detail-share-btn")?.addEventListener("click", () => {
+        shareLink(location.origin + "/?listing=" + encodeURIComponent(l.id), l.formattedAddress);
+      });
+      document.querySelectorAll("[data-detail-nav]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.detailPhotoIdx += Number(btn.getAttribute("data-detail-nav"));
+          renderDetailModal();
+        });
+      });
+      document.querySelectorAll("[data-detail-thumb]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.detailPhotoIdx = Number(btn.getAttribute("data-detail-thumb"));
+          renderDetailModal();
+        });
+      });
+      document.getElementById("detail-set-key")?.addEventListener("click", async () => {
+        const ok = await setKeyPhoto(l.id, state.detailPhotoIdx);
+        if (ok) renderDetailModal();
+      });
+      document.getElementById("detail-set-photo")?.addEventListener("click", async () => {
+        const msg = photoCount > 0
+          ? "Paste a new photo URL, or leave blank and click OK to revert to satellite:"
+          : "Right-click a photo on Zillow → Copy image address, then paste it here:";
+        const raw = window.prompt(msg);
+        if (raw === null) return;
+        const trimmed = raw.trim();
+        const res = await fetch("/api/thumb/" + encodeURIComponent(l.id), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(trimmed ? { imageUrl: trimmed } : { clear: true }),
+        });
+        if (!res.ok) {
+          window.alert("Could not save that image URL.");
+          return;
+        }
+        item.photoCount = trimmed ? 1 : 0;
+        state.thumbIdx[l.id] = 0;
+        state.detailPhotoIdx = 0;
+        state.thumbBust[l.id] = Date.now();
+        renderDetailModal();
+      });
+      document.querySelectorAll("[data-detail-status]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const targetStatus = btn.getAttribute("data-detail-status");
+          const next = getStatus(item) === targetStatus ? "new" : targetStatus;
+          const sharedVal = document.getElementById("detail-shared-note")?.value ?? getNotes(item);
+          await saveTriage(l.id, next, sharedVal);
+          renderDetailModal();
+        });
+      });
+      document.querySelectorAll("[data-detail-rate]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const val = Number(btn.getAttribute("data-detail-rate"));
+          const cur = getReview(item, state.reviewer);
+          const nextRating = cur.rating === val ? null : val;
+          const myNoteVal = document.getElementById("detail-my-note")?.value ?? cur.notes ?? "";
+          await saveReview(l.id, state.reviewer, nextRating, myNoteVal, document.getElementById("detail-my-status"));
+          renderDetailModal();
+        });
+      });
+      const myNoteEl = document.getElementById("detail-my-note");
+      if (myNoteEl) {
+        let lastVal = myNoteEl.value;
+        myNoteEl.addEventListener("blur", async () => {
+          if (myNoteEl.value === lastVal) return;
+          lastVal = myNoteEl.value;
+          const cur = getReview(item, state.reviewer);
+          await saveReview(l.id, state.reviewer, cur.rating ?? null, myNoteEl.value, document.getElementById("detail-my-status"));
+        });
+      }
+      const sharedNoteEl = document.getElementById("detail-shared-note");
+      if (sharedNoteEl) {
+        let lastShared = sharedNoteEl.value;
+        sharedNoteEl.addEventListener("blur", async () => {
+          if (sharedNoteEl.value === lastShared) return;
+          lastShared = sharedNoteEl.value;
+          await saveTriage(l.id, getStatus(item), sharedNoteEl.value, document.getElementById("detail-shared-status"));
+        });
+      }
+      document.getElementById("detail-deep-dive")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const calls = Number(btn.getAttribute("data-calls") || 2);
+        const ok = window.confirm(
+          "Run RentCast Deep Dive on " + l.formattedAddress + "? This uses " + calls + " API call" + (calls === 1 ? "" : "s") + " and caches the result permanently."
+        );
+        if (!ok) return;
+        btn.disabled = true;
+        btn.textContent = "Fetching...";
+        try {
+          const res = await fetch("/api/deep-dive", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ listingId: l.id }),
+          });
+          const body = await res.json();
+          if (!res.ok || !body.ok) {
+            window.alert(body.error || "Deep dive failed");
+            btn.disabled = false;
+            return;
+          }
+          const idx = state.items.findIndex((i) => i.listing.id === l.id);
+          if (idx !== -1 && body.item) {
+            state.items[idx] = { ...state.items[idx], ...body.item };
+          }
+          renderDetailModal();
+        } catch (err) {
+          window.alert("Deep dive error: " + String(err));
+          btn.disabled = false;
+        }
+      });
+    }
+
+    document.getElementById("detail-modal").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeDetail(true);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!state.detailId) return;
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea") {
+        if (e.key === "Escape") document.activeElement.blur();
+        return;
+      }
+      if (e.key === "Escape") {
+        closeDetail(true);
+      } else if (e.key === "ArrowLeft") {
+        state.detailPhotoIdx -= 1;
+        renderDetailModal();
+      } else if (e.key === "ArrowRight") {
+        state.detailPhotoIdx += 1;
+        renderDetailModal();
+      }
+    });
+
+    window.addEventListener("popstate", () => {
+      const p = new URLSearchParams(window.location.search);
+      const lid = p.get("listing");
+      if (lid && state.items.some((i) => i.listing.id === lid)) {
+        openDetail(lid, false);
+      } else if (state.detailId) {
+        closeDetail(false);
+      }
+    });
+
     async function refreshCapturedPhotos() {
       try {
         const res = await fetch("/api/listings");
@@ -2269,6 +2953,7 @@ function renderUiHtml(): string {
         if (changed) {
           renderStats();
           renderList();
+          if (state.detailId) renderDetailModal();
         }
       } catch {
         // Ignore transient errors
@@ -2469,6 +3154,7 @@ function renderUiHtml(): string {
         if (cardEl) {
           cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
         }
+        openDetail(state.highlightedId, false);
       }
     }
 
@@ -2726,10 +3412,19 @@ export async function startUiServer(
 
         if (req.method === "POST") {
           try {
-            const body = (await req.json()) as { imageUrl?: unknown; clear?: unknown };
+            const body = (await req.json()) as {
+              imageUrl?: unknown;
+              clear?: unknown;
+              keyIndex?: unknown;
+            };
             if (body.clear === true) {
               clearGalleryImages(id);
               return Response.json({ ok: true, cleared: true });
+            }
+            if (typeof body.keyIndex === "number") {
+              const ok = promoteGalleryPhoto(id, body.keyIndex);
+              if (!ok) return Response.json({ error: "Invalid keyIndex" }, { status: 400 });
+              return Response.json({ ok: true, photoCount: getGalleryFiles(id).length });
             }
             const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
             if (!imageUrl) return Response.json({ error: "Missing imageUrl" }, { status: 400 });
