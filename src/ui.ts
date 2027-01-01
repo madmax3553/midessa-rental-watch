@@ -1867,7 +1867,8 @@ export async function startUiServer(
             }
 
             refreshMap();
-            const matched = matchListingForCapture(Array.from(listingMap.values()), zpid, address);
+            const allListings = Array.from(listingMap.values());
+            const matched = matchListingForCapture(allListings, zpid, address);
             if (!matched) {
               return Response.json(
                 { ok: false, matched: false },
@@ -1875,9 +1876,23 @@ export async function startUiServer(
               );
             }
 
-            if (zpid && matched.zpid !== zpid) {
-              matched.zpid = zpid;
-              store.saveZpid(matched.id, zpid);
+            // Never let a stale SPA capture overwrite an existing ZPID or hijack photos
+            if (zpid && matched.zpid && matched.zpid !== zpid) {
+              console.warn(
+                `[ui] Ignored Zillow capture for ${matched.formattedAddress}: incoming zpid ${zpid} != stored zpid ${matched.zpid}`
+              );
+              return Response.json(
+                { ok: false, matched: false, reason: "zpid_mismatch" },
+                { status: 200, headers: corsHeaders }
+              );
+            }
+
+            if (zpid && !matched.zpid) {
+              const claimedByOther = allListings.some((l) => l.id !== matched.id && l.zpid === zpid);
+              if (!claimedByOther) {
+                matched.zpid = zpid;
+                store.saveZpid(matched.id, zpid);
+              }
             }
 
             const saved = await saveGalleryImages(matched.id, images);

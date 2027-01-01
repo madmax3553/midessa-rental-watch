@@ -28,9 +28,10 @@
     return m ? Number(m[1]) : null;
   }
 
-  function extractAddress() {
+  function extractAddress(allowStaleMeta = true) {
     const h1 = document.querySelector("h1");
     if (h1?.textContent?.trim()) return h1.textContent.trim();
+    if (!allowStaleMeta) return "";
     const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute("content");
     return ogTitle ? ogTitle.split("|")[0].trim() : "";
   }
@@ -115,8 +116,8 @@
     if (candidates.length === 0) return null;
 
     if (targetZpid) {
-      const exact = candidates.find((p) => Number(p?.zpid) === targetZpid);
-      if (exact) return exact;
+      // Never fall back to stale #__NEXT_DATA__ from a previous listing after SPA navigation
+      return candidates.find((p) => Number(p?.zpid) === targetZpid) || null;
     }
 
     return candidates.find(
@@ -185,9 +186,10 @@
   function capture() {
     const urlZpid = extractZpidFromUrl();
     const nextResult = collectFromNextData(urlZpid);
+    const isStaleNextData = Boolean(urlZpid && nextResult.zpid !== urlZpid);
 
     const zpid = urlZpid || nextResult.zpid;
-    const address = nextResult.address || extractAddress();
+    const address = nextResult.address || extractAddress(!isStaleNextData);
 
     // Only capture on an actual property page (never on a search map page)
     if (!zpid && !location.pathname.includes("/homedetails/")) return;
@@ -196,7 +198,7 @@
     if (images.length === 0) {
       images = collectFromScopedDom();
     }
-    if (images.length === 0 && zpid) {
+    if (images.length === 0 && zpid && !isStaleNextData) {
       const { add, urls } = makeCollector();
       add(document.querySelector('meta[property="og:image"]')?.getAttribute("content"));
       images = urls;
