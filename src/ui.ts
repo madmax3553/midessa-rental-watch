@@ -1116,6 +1116,16 @@ function renderUiHtml(): string {
       z-index: 1100;
     }
     .toast.show { opacity: 1; transform: translateY(0); }
+
+    .ico {
+      width: 13px;
+      height: 13px;
+      display: inline-block;
+      vertical-align: -2px;
+      flex-shrink: 0;
+      margin-right: 4px;
+    }
+    .thumb-pill .ico { margin-right: 0; }
   </style>
 </head>
 <body>
@@ -1129,9 +1139,9 @@ function renderUiHtml(): string {
       <div class="header-right">
         <div class="reviewer-switcher" id="reviewer-switcher" title="Switch active reviewer"></div>
         <div class="stats" id="stats-bar"></div>
-        <button class="ai-prompt-btn" id="ai-prompt-btn" type="button" title="Generate an AI decision prompt from your saved & rated listings">✨ AI Prompt</button>
+        <button class="ai-prompt-btn" id="ai-prompt-btn" type="button" title="Generate an AI decision prompt from your saved & rated listings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>AI Prompt</button>
         <button class="poll-btn" id="poll-btn" type="button" title="Pull latest active rentals from RentCast">↻ Poll RentCast</button>
-        <button class="theme-btn" id="theme-toggle" type="button">☀️ Light</button>
+        <button class="theme-btn" id="theme-toggle" type="button">Light</button>
       </div>
     </header>
 
@@ -1179,7 +1189,7 @@ function renderUiHtml(): string {
   <div class="modal-backdrop" id="prompt-modal" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="prompt-modal-title">
       <div class="modal-header">
-        <h2 id="prompt-modal-title">✨ AI Decision Prompt</h2>
+        <h2 id="prompt-modal-title"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>AI Decision Prompt</h2>
         <button class="triage-btn" id="prompt-close-btn" type="button">✕ Close</button>
       </div>
       <div class="modal-controls">
@@ -1191,7 +1201,7 @@ function renderUiHtml(): string {
       </div>
       <textarea class="prompt-textarea" id="prompt-output" spellcheck="false"></textarea>
       <div class="modal-actions">
-        <button class="triage-btn" id="prompt-copy-btn" type="button">📋 Copy Prompt</button>
+        <button class="triage-btn" id="prompt-copy-btn" type="button"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy Prompt</button>
       </div>
     </div>
   </div>
@@ -1487,10 +1497,20 @@ function renderUiHtml(): string {
       modal.setAttribute("aria-hidden", "false");
     }
 
+    const ICONS = {
+      camera: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+      share: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>',
+      search: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+      ban: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>',
+      sparkle: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>',
+      sun: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+      moon: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    };
+
     function syncThemeButton() {
       const btn = document.getElementById("theme-toggle");
       const current = document.documentElement.getAttribute("data-theme") || "dark";
-      btn.textContent = current === "dark" ? "☀️ Light" : "🌙 Dark";
+      btn.innerHTML = current === "dark" ? ICONS.sun + "Light" : ICONS.moon + "Dark";
     }
 
     document.getElementById("theme-toggle").addEventListener("click", () => {
@@ -1757,8 +1777,8 @@ function renderUiHtml(): string {
           ? '<div class="compare-toolbar">' +
               '<div><strong>Side-by-Side Compare</strong> · Reviewing as <strong>' + esc(state.reviewer) + "</strong></div>" +
               '<div class="compare-toolbar-actions">' +
-                '<button class="link-btn secondary" type="button" id="share-compare-btn">🔗 Share Compare</button>' +
-                '<button class="ai-prompt-btn" type="button" id="compare-ai-prompt-btn">✨ Copy AI Decision Prompt</button>' +
+                '<button class="link-btn secondary" type="button" id="share-compare-btn">' + ICONS.share + 'Share Compare</button>' +
+                '<button class="ai-prompt-btn" type="button" id="compare-ai-prompt-btn">' + ICONS.sparkle + 'Copy AI Decision Prompt</button>' +
               "</div>" +
             "</div>"
           : "";
@@ -1898,7 +1918,7 @@ function renderUiHtml(): string {
           const deepDiveBtnHtml =
             missingCalls > 0
               ? '<button class="deep-dive-btn" type="button" data-deep-dive="' + missingCalls + '">' +
-                (missingCalls === 2 ? "🔍 Deep Dive (2 calls)" : "🔍 Finish Deep Dive (1 call)") +
+                (missingCalls === 2 ? ICONS.search + "Deep Dive (2 calls)" : ICONS.search + "Finish Deep Dive (1 call)") +
                 "</button>"
               : "";
 
@@ -2009,7 +2029,7 @@ function renderUiHtml(): string {
                     '<span class="thumb-count">' + (idx + 1) + "/" + photoCount + "</span>"
                   : "") +
                 '<div class="thumb-overlay">' +
-                  '<button class="thumb-pill" type="button" data-set-photo title="Paste a Zillow photo URL or clear cached photos">📷</button>' +
+                  '<button class="thumb-pill" type="button" data-set-photo title="Paste a Zillow photo URL or clear cached photos">' + ICONS.camera + '</button>' +
                   '<a class="thumb-pill" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
                 "</div>" +
               "</div>" +
@@ -2045,13 +2065,13 @@ function renderUiHtml(): string {
                     '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="_blank" rel="noopener noreferrer">Google ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="_blank" rel="noopener noreferrer">AT&amp;T Fiber ↗</a>' +
-                    '<button class="link-btn secondary" type="button" data-share title="Copy direct link to this listing">🔗 Share</button>' +
+                    '<button class="link-btn secondary" type="button" data-share title="Copy direct link to this listing">' + ICONS.share + 'Share</button>' +
                     deepDiveBtnHtml +
                   "</div>" +
                   '<div class="triage-btns">' +
                     '<button class="triage-btn ' + (st === "saved" ? "active-saved" : "") + '" data-set-status="saved">★ Save</button>' +
                     '<button class="triage-btn ' + (st === "contacted" ? "active-contacted" : "") + '" data-set-status="contacted">✉ Contacted</button>' +
-                    '<button class="triage-btn ' + (st === "off_market" ? "active-off_market" : "") + '" data-set-status="off_market">🚫 Off Market</button>' +
+                    '<button class="triage-btn ' + (st === "off_market" ? "active-off_market" : "") + '" data-set-status="off_market">' + ICONS.ban + 'Off Market</button>' +
                     '<button class="triage-btn ' + (st === "hidden" ? "active-hidden" : "") + '" data-set-status="hidden">✕ Hide</button>' +
                   "</div>" +
                 "</div>" +
@@ -2189,7 +2209,7 @@ function renderUiHtml(): string {
             if (!res.ok || !body.ok) {
               window.alert(body.error || "Deep dive failed");
               btn.disabled = false;
-              btn.textContent = calls === 2 ? "🔍 Deep Dive (2 calls)" : "🔍 Finish Deep Dive (1 call)";
+              btn.innerHTML = calls === 2 ? ICONS.search + "Deep Dive (2 calls)" : ICONS.search + "Finish Deep Dive (1 call)";
               return;
             }
             const idx = state.items.findIndex((i) => i.listing.id === id);
