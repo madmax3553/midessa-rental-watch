@@ -182,17 +182,38 @@
   }
 
   let lastSentKey = "";
+  let navIntervalId = null;
+
+  function isExtensionAlive() {
+    try {
+      return Boolean(chrome?.runtime?.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function stopObserver() {
+    if (navIntervalId !== null) {
+      clearInterval(navIntervalId);
+      navIntervalId = null;
+    }
+  }
 
   function capture() {
+    if (!isExtensionAlive()) {
+      stopObserver();
+      return;
+    }
+
     const urlZpid = extractZpidFromUrl();
+    // Only capture on an actual property detail page (never on search/map pages like /midland-tx/rentals/)
+    if (!urlZpid && !location.pathname.includes("/homedetails/")) return;
+
     const nextResult = collectFromNextData(urlZpid);
     const isStaleNextData = Boolean(urlZpid && nextResult.zpid !== urlZpid);
 
     const zpid = urlZpid || nextResult.zpid;
     const address = nextResult.address || extractAddress(!isStaleNextData);
-
-    // Only capture on an actual property page (never on a search map page)
-    if (!zpid && !location.pathname.includes("/homedetails/")) return;
 
     let images = nextResult.urls;
     if (images.length === 0) {
@@ -210,23 +231,28 @@
     if (key === lastSentKey) return;
     lastSentKey = key;
 
-    chrome.runtime.sendMessage(
-      {
-        type: "MRW_CAPTURE",
-        payload: { zpid, address, images },
-      },
-      (resp) => {
-        if (chrome.runtime.lastError) {
-          console.warn("[MRW] Extension message error:", chrome.runtime.lastError.message);
-          return;
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "MRW_CAPTURE",
+          payload: { zpid, address, images },
+        },
+        (resp) => {
+          if (chrome.runtime.lastError) {
+            console.warn("[MRW] Extension message error:", chrome.runtime.lastError.message);
+            return;
+          }
+          if (!resp?.ok) {
+            console.warn("[MRW] Capture failed:", resp);
+          } else if (resp.data?.saved) {
+            console.log(`[MRW] Captured ${resp.data.saved} photo(s) -> ${resp.endpoint}`);
+          }
         }
-        if (!resp?.ok) {
-          console.warn("[MRW] Capture failed:", resp);
-        } else if (resp.data?.saved) {
-          console.log(`[MRW] Captured ${resp.data.saved} photo(s) -> ${resp.endpoint}`);
-        }
-      }
-    );
+      );
+    } catch {
+      // Extension was reloaded while this tab remained open
+      stopObserver();
+    }
   }
 
   function scheduleCapture() {
@@ -238,7 +264,11 @@
 
   // Handle Zillow SPA client-side navigation between listings
   let lastPath = location.pathname;
-  setInterval(() => {
+  navIntervalId = setInterval(() => {
+    if (!isExtensionAlive()) {
+      stopObserver();
+      return;
+    }
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
       lastSentKey = "";
