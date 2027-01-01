@@ -11,7 +11,7 @@ import {
 } from "./enrich.ts";
 import { formatDateLocal, runPoll } from "./poll.ts";
 import { buildListingClusters, scoreListing } from "./scoring.ts";
-import type { AppConfig, StoredListing, TriageStatus } from "./types.ts";
+import type { AppConfig, StoredListing, TriageStatus, ZillowDetailsRecord, ZillowRoomInfo } from "./types.ts";
 
 const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "off_market", "hidden"]);
 const THUMB_DIR = resolve(PROJECT_ROOT, "data/thumbs");
@@ -27,6 +27,68 @@ function galleryDir(listingId: string): string {
 
 function legacyCustomThumbPath(listingId: string): string {
   return resolve(THUMB_DIR, `${sanitizeFileKey(listingId)}_custom.jpg`);
+}
+
+function sanitizeZillowDetails(
+  raw: unknown
+): Omit<ZillowDetailsRecord, "listingId" | "capturedAt"> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  const cleanStr = (v: unknown, max = 300): string | null =>
+    typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+  const cleanNum = (v: unknown): number | null => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
+  const appliances = Array.isArray(d.appliances)
+    ? d.appliances
+        .map((a) => (typeof a === "string" ? a.trim().slice(0, 80) : ""))
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+
+  const rooms: ZillowRoomInfo[] = [];
+  if (Array.isArray(d.rooms)) {
+    for (const r of d.rooms) {
+      if (!r || typeof r !== "object") continue;
+      const rr = r as Record<string, unknown>;
+      const roomType = cleanStr(rr.roomType, 80);
+      if (!roomType) continue;
+      rooms.push({
+        roomType,
+        level: cleanStr(rr.level, 40),
+        dimensions: cleanStr(rr.dimensions, 60),
+      });
+      if (rooms.length >= 25) break;
+    }
+  }
+
+  const out: Omit<ZillowDetailsRecord, "listingId" | "capturedAt"> = {
+    description: cleanStr(d.description, 6000),
+    zillowPrice: cleanNum(d.zillowPrice),
+    homeStatus: cleanStr(d.homeStatus, 40),
+    rentZestimate: cleanNum(d.rentZestimate),
+    stories: cleanNum(d.stories),
+    garageSpaces: cleanNum(d.garageSpaces),
+    petPolicy: cleanStr(d.petPolicy, 240),
+    laundry: cleanStr(d.laundry, 200),
+    fencing: cleanStr(d.fencing, 200),
+    appliances,
+    cooling: cleanStr(d.cooling, 160),
+    heating: cleanStr(d.heating, 160),
+    depositAndFees: cleanStr(d.depositAndFees, 240),
+    leaseTerm: cleanStr(d.leaseTerm, 160),
+    rooms,
+  };
+
+  const hasAny = Boolean(
+    out.description || out.zillowPrice || out.homeStatus || out.rentZestimate ||
+    out.stories || out.garageSpaces || out.petPolicy || out.laundry || out.fencing ||
+    out.appliances.length || out.cooling || out.heating || out.depositAndFees ||
+    out.leaseTerm || out.rooms.length
+  );
+  return hasAny ? out : null;
 }
 
 function getGalleryFiles(listingId: string): string[] {
@@ -1729,6 +1791,28 @@ function renderUiHtml(): string {
         }
         const sharedNote = getNotes(item).trim();
         if (sharedNote) lines.push("- Shared Notes: " + sharedNote);
+        const zd = l.zillowDetails;
+        if (zd) {
+          const zBits = [];
+          if (zd.zillowPrice && zd.zillowPrice !== l.price) zBits.push("Zillow Price: $" + Math.round(zd.zillowPrice).toLocaleString() + "/mo");
+          if (zd.rentZestimate) zBits.push("Rent Zestimate: $" + Math.round(zd.rentZestimate).toLocaleString() + "/mo");
+          if (zd.homeStatus && zd.homeStatus !== "FOR_RENT") zBits.push("Zillow Status: " + zd.homeStatus);
+          if (zd.petPolicy) zBits.push("Pets: " + zd.petPolicy);
+          if (zd.fencing) zBits.push("Fence: " + zd.fencing);
+          if (zd.laundry) zBits.push("Laundry: " + zd.laundry);
+          if (zBits.length) lines.push("- Zillow Info: " + zBits.join(" | "));
+          if (zd.rooms && zd.rooms.length) {
+            const roomSummary = zd.rooms
+              .slice(0, 8)
+              .map((r) => r.roomType + (r.dimensions ? " (" + r.dimensions + ")" : ""))
+              .join(", ");
+            lines.push("- Rooms: " + roomSummary);
+          }
+          if (zd.description) {
+            const excerpt = zd.description.replace(/\\s+/g, " ").trim().slice(0, 420);
+            lines.push("- Description: " + excerpt + (zd.description.length > 420 ? "..." : ""));
+          }
+        }
         for (const name of reviewers) {
           const rev = getReview(item, name);
           const ratingTxt = rev.rating ? rev.rating + "/5" : "unrated";
@@ -2027,13 +2111,24 @@ function renderUiHtml(): string {
       const reviewers = getReviewers();
       const others = reviewers.filter((n) => n !== state.reviewer);
 
+      const uncapturedShortlist = state.items.filter(
+        (i) => isShortlisted(i) && !i.listing.zillowDetails
+      );
+      const syncNextBtnHtml =
+        uncapturedShortlist.length > 0
+          ? '<button class="link-btn" type="button" id="sync-next-zillow-btn" title="Opens the next shortlisted home missing Zillow details in a single reusable tab">Sync Next on Zillow (' + uncapturedShortlist.length + " left) ↗</button>"
+          : "";
+
       const compareToolbarHtml =
-        state.tab === "compare"
+        state.tab === "compare" || (state.tab === "saved" && uncapturedShortlist.length > 0)
           ? '<div class="compare-toolbar">' +
-              '<div><strong>Side-by-Side Compare</strong> · Reviewing as <strong>' + esc(state.reviewer) + "</strong></div>" +
+              '<div><strong>' + (state.tab === "compare" ? "Side-by-Side Compare" : "Saved Homes") + '</strong> · Reviewing as <strong>' + esc(state.reviewer) + "</strong></div>" +
               '<div class="compare-toolbar-actions">' +
-                '<button class="link-btn secondary" type="button" id="share-compare-btn">' + ICONS.share + 'Share Compare</button>' +
-                '<button class="ai-prompt-btn" type="button" id="compare-ai-prompt-btn">' + ICONS.sparkle + 'Copy AI Decision Prompt</button>' +
+                syncNextBtnHtml +
+                (state.tab === "compare"
+                  ? '<button class="link-btn secondary" type="button" id="share-compare-btn">' + ICONS.share + 'Share Compare</button>' +
+                    '<button class="ai-prompt-btn" type="button" id="compare-ai-prompt-btn">' + ICONS.sparkle + 'Copy AI Decision Prompt</button>'
+                  : "") +
               "</div>" +
             "</div>"
           : "";
@@ -2341,6 +2436,16 @@ function renderUiHtml(): string {
         })
         .join("");
 
+      document.getElementById("sync-next-zillow-btn")?.addEventListener("click", () => {
+        const next = state.items.find((i) => isShortlisted(i) && !i.listing.zillowDetails);
+        if (!next) {
+          showToast("All shortlisted homes already have Zillow details!");
+          return;
+        }
+        window.open("/api/zillow/" + encodeURIComponent(next.listing.id), "mrw-external");
+        showToast("Opened " + next.listing.formattedAddress + " — switch back after it loads to see captured details.");
+      });
+
       document.getElementById("share-compare-btn")?.addEventListener("click", () => {
         const shareUrl = location.origin + "/?tab=compare";
         shareLink(shareUrl, "Midessa Rental Watch — Compare Shortlist");
@@ -2592,6 +2697,10 @@ function renderUiHtml(): string {
             : '<button class="detail-stage-pill" type="button" id="detail-set-key">★ Set as Key Photo</button>'
           : "";
 
+      const zd = l.zillowDetails;
+      const storiesVal = e?.floorCount ?? zd?.stories ?? null;
+      const garageSpacesVal = e?.garageSpaces ?? zd?.garageSpaces ?? null;
+      const hasGarageVal = e?.hasGarage === true || (garageSpacesVal != null && garageSpacesVal > 0);
       const facts = [
         ["Beds", l.bedrooms ?? "—"],
         ["Baths", l.bathrooms ?? "—"],
@@ -2599,11 +2708,62 @@ function renderUiHtml(): string {
         ["Lot", l.lotSize ? l.lotSize.toLocaleString() + " sqft" : "—"],
         ["Year Built", l.yearBuilt ?? "—"],
         ["Type", l.propertyType || "—"],
-        ["Stories", e?.floorCount ? e.floorCount + "-story" : "—"],
-        ["Garage", e?.hasGarage === true ? (e.garageSpaces ? e.garageSpaces + "-car" : "Yes") : e?.hasGarage === false ? "No" : "—"],
+        ["Stories", storiesVal ? storiesVal + "-story" : "—"],
+        ["Garage", hasGarageVal ? (garageSpacesVal ? garageSpacesVal + "-car" : "Yes") : e?.hasGarage === false ? "No" : "—"],
         ["Days on Market", l.daysOnMarket != null ? l.daysOnMarket + "d" : "—"],
         ["Listed", l.listedDate ? String(l.listedDate).slice(0, 10) : "—"],
       ];
+
+      let zillowDetailsHtml = "";
+      if (zd) {
+        const zRows = [];
+        if (zd.zillowPrice && zd.zillowPrice !== l.price) {
+          zRows.push('<div><strong>Zillow Asking Price:</strong> <span style="color:var(--amber);font-weight:700;">' + esc(fmtMoney(zd.zillowPrice)) + '</span> (RentCast shows ' + esc(fmtMoney(l.price)) + ")</div>");
+        }
+        if (zd.rentZestimate) {
+          zRows.push("<div><strong>Zillow Rent Zestimate:</strong> $" + Math.round(zd.rentZestimate).toLocaleString() + "/mo</div>");
+        }
+        if (zd.homeStatus && zd.homeStatus !== "FOR_RENT") {
+          zRows.push('<div><strong>Zillow Status:</strong> <span style="color:var(--amber);font-weight:700;">' + esc(zd.homeStatus) + "</span></div>");
+        }
+        if (zd.petPolicy) zRows.push("<div><strong>Pets:</strong> " + esc(zd.petPolicy) + "</div>");
+        if (zd.fencing) zRows.push("<div><strong>Fencing:</strong> " + esc(zd.fencing) + "</div>");
+        if (zd.laundry) zRows.push("<div><strong>Laundry:</strong> " + esc(zd.laundry) + "</div>");
+        if (zd.appliances && zd.appliances.length) zRows.push("<div><strong>Appliances:</strong> " + esc(zd.appliances.join(", ")) + "</div>");
+        if (zd.cooling) zRows.push("<div><strong>Cooling:</strong> " + esc(zd.cooling) + "</div>");
+        if (zd.heating) zRows.push("<div><strong>Heating:</strong> " + esc(zd.heating) + "</div>");
+        if (zd.leaseTerm) zRows.push("<div><strong>Lease Term:</strong> " + esc(zd.leaseTerm) + "</div>");
+        if (zd.depositAndFees) zRows.push("<div><strong>Deposit &amp; Fees:</strong> " + esc(zd.depositAndFees) + "</div>");
+
+        const roomsHtml =
+          zd.rooms && zd.rooms.length
+            ? '<div class="detail-section"><h3>Room Dimensions (from Zillow)</h3><div class="detail-facts">' +
+                zd.rooms
+                  .map(
+                    (r) =>
+                      '<div class="detail-fact"><div class="detail-fact-label">' +
+                        esc(r.roomType) + (r.level ? " · " + esc(r.level) : "") +
+                      '</div><div class="detail-fact-val">' + esc(r.dimensions || "Listed") + "</div></div>"
+                  )
+                  .join("") +
+              "</div></div>"
+            : "";
+
+        const descHtml = zd.description
+          ? '<div class="detail-section"><h3>Listing Description (from Zillow)</h3><div class="compare-col-note" style="line-height:1.5;">' + esc(zd.description) + "</div></div>"
+          : "";
+
+        const featuresHtml = zRows.length
+          ? '<div class="detail-section"><h3>Zillow Features &amp; Policies</h3>' + zRows.join("") + "</div>"
+          : "";
+
+        zillowDetailsHtml = descHtml + roomsHtml + featuresHtml;
+      } else {
+        zillowDetailsHtml =
+          '<div class="detail-section"><h3>Zillow Details</h3>' +
+            '<div class="compare-col-empty">Not captured yet — click <strong>Zillow ↗</strong> above with the Chrome extension enabled to auto-capture description, room dimensions, pet policy &amp; features (0 API calls).</div>' +
+          "</div>";
+      }
 
       const missingCalls = (dd?.propertyFetchedAt ? 0 : 1) + (dd?.avmFetchedAt ? 0 : 1);
       let deepDiveSection = "";
@@ -2745,6 +2905,7 @@ function renderUiHtml(): string {
             '<div class="detail-section"><h3>Facts &amp; Specs</h3><div class="detail-facts">' +
               facts.map(([k, v]) => '<div class="detail-fact"><div class="detail-fact-label">' + esc(k) + '</div><div class="detail-fact-val">' + esc(v) + "</div></div>").join("") +
             "</div></div>" +
+            zillowDetailsHtml +
             '<div class="detail-section"><h3>Commute &amp; Internet</h3>' +
               '<div><strong>' + esc(state.meta.workLabel) + ":</strong> " + (e?.workDriveMinutes != null ? e.workDriveMinutes + " min" + (e.workDistanceMiles != null ? " (" + e.workDistanceMiles.toFixed(1) + " mi)" : "") : "Unknown") + "</div>" +
               '<div><strong>' + esc(state.meta.airportLabel) + ":</strong> " + (e?.airportDriveMinutes != null ? e.airportDriveMinutes + " min" + (e.airportDistanceMiles != null ? " (" + e.airportDistanceMiles.toFixed(1) + " mi)" : "") : "Unknown") + "</div>" +
@@ -2947,6 +3108,10 @@ function renderUiHtml(): string {
           }
           if (JSON.stringify(fresh.listing.triage || null) !== JSON.stringify(item.listing.triage || null)) {
             item.listing.triage = fresh.listing.triage || null;
+            changed = true;
+          }
+          if (JSON.stringify(fresh.listing.zillowDetails || null) !== JSON.stringify(item.listing.zillowDetails || null)) {
+            item.listing.zillowDetails = fresh.listing.zillowDetails || null;
             changed = true;
           }
         }
@@ -3331,16 +3496,18 @@ export async function startUiServer(
               zpid?: unknown;
               address?: unknown;
               images?: unknown;
+              details?: unknown;
             };
             const zpid = typeof body.zpid === "number" && body.zpid > 0 ? body.zpid : null;
             const address = typeof body.address === "string" ? body.address.trim() : "";
             const images = Array.isArray(body.images)
               ? body.images.filter((u): u is string => typeof u === "string")
               : [];
+            const details = sanitizeZillowDetails(body.details);
 
-            if (images.length === 0) {
+            if (images.length === 0 && !details) {
               return Response.json(
-                { ok: false, error: "No images provided" },
+                { ok: false, error: "No images or details provided" },
                 { status: 400, headers: corsHeaders }
               );
             }
@@ -3374,10 +3541,17 @@ export async function startUiServer(
               }
             }
 
-            const saved = await saveGalleryImages(matched.id, images);
-            console.log(`[ui] Captured ${saved} Zillow photo(s) for ${matched.formattedAddress}`);
+            const saved = images.length > 0 ? await saveGalleryImages(matched.id, images) : 0;
+            let detailsSaved = false;
+            if (details) {
+              matched.zillowDetails = store.saveZillowDetails(matched.id, details);
+              detailsSaved = true;
+            }
+            console.log(
+              `[ui] Captured Zillow data for ${matched.formattedAddress} (${saved} photo(s), details=${detailsSaved})`
+            );
             return Response.json(
-              { ok: true, listingId: matched.id, saved },
+              { ok: true, listingId: matched.id, saved, detailsSaved },
               { headers: corsHeaders }
             );
           } catch {

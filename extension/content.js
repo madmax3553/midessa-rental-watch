@@ -128,9 +128,142 @@
     ) || null;
   }
 
+  function toTextList(val) {
+    if (!val) return [];
+    if (Array.isArray(val)) return val.map((v) => String(v ?? "").trim()).filter(Boolean);
+    if (typeof val === "string") return val.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+    return [];
+  }
+
+  function joinClean(val) {
+    const list = toTextList(val);
+    return list.length > 0 ? [...new Set(list)].join(", ") : null;
+  }
+
+  function extractDetailsFromProperty(prop) {
+    if (!prop || typeof prop !== "object") return null;
+    const rf = (prop.resoFacts && typeof prop.resoFacts === "object") ? prop.resoFacts : {};
+
+    const description =
+      typeof prop.description === "string" && prop.description.trim()
+        ? prop.description.trim().slice(0, 6000)
+        : null;
+
+    const zillowPrice = Number(prop.price) > 0 ? Number(prop.price) : null;
+    const homeStatus = typeof prop.homeStatus === "string" && prop.homeStatus.trim() ? prop.homeStatus.trim() : null;
+    const rentZestimate = Number(prop.rentZestimate) > 0 ? Number(prop.rentZestimate) : null;
+
+    const storiesRaw = rf.stories ?? prop.stories;
+    const stories = Number(storiesRaw) > 0 ? Number(storiesRaw) : null;
+
+    const garageRaw = rf.garageParkingCapacity ?? rf.garageSpaces ?? prop.garageSpaces;
+    const garageSpaces = Number(garageRaw) > 0 ? Number(garageRaw) : null;
+
+    const petParts = [];
+    if (typeof rf.petPolicy === "string" && rf.petPolicy.trim()) petParts.push(rf.petPolicy.trim());
+    if (Array.isArray(rf.petsAllowed) && rf.petsAllowed.length) petParts.push(rf.petsAllowed.join(", "));
+    if (typeof rf.canRaisePets === "boolean") petParts.push(rf.canRaisePets ? "Pets allowed" : "No pets");
+    if (rf.petsMaxWeight) petParts.push("Max " + rf.petsMaxWeight + " lbs");
+    if (Array.isArray(rf.atAGlanceFacts)) {
+      for (const f of rf.atAGlanceFacts) {
+        const lbl = String(f?.factLabel || "").toLowerCase();
+        const val = String(f?.factValue || "").trim();
+        if (!val || val.toLowerCase() === "no data") continue;
+        if (lbl.includes("pet") && !petParts.includes(val)) petParts.push(val);
+      }
+    }
+    const petPolicy = petParts.length > 0 ? [...new Set(petParts)].join(" · ") : null;
+
+    const laundry = joinClean(rf.laundryFeatures);
+    const fencing = joinClean(rf.fencing);
+    const appliances = [...new Set(toTextList(rf.appliances))].slice(0, 20);
+    const cooling = joinClean(rf.cooling);
+    const heating = joinClean(rf.heating);
+    const depositAndFees =
+      typeof rf.depositsAndFees === "string" && rf.depositsAndFees.trim()
+        ? rf.depositsAndFees.trim()
+        : joinClean(rf.depositsAndFees);
+    const leaseTerm =
+      typeof rf.leaseTerm === "string" && rf.leaseTerm.trim()
+        ? rf.leaseTerm.trim()
+        : joinClean(rf.leaseTerm);
+
+    const rooms = [];
+    if (Array.isArray(rf.rooms)) {
+      for (const r of rf.rooms) {
+        if (!r || typeof r !== "object") continue;
+        const roomType = String(r.roomType || r.roomArea || "").trim();
+        if (!roomType) continue;
+        const level = r.roomLevel ? String(r.roomLevel).trim() : null;
+        let dimensions = r.roomDimensions ? String(r.roomDimensions).trim() : null;
+        if (!dimensions && r.roomLength && r.roomWidth) {
+          dimensions = `${r.roomLength} x ${r.roomWidth}`;
+        }
+        rooms.push({ roomType, level, dimensions });
+        if (rooms.length >= 25) break;
+      }
+    }
+
+    const hasAny = Boolean(
+      description || zillowPrice || homeStatus || rentZestimate || stories || garageSpaces ||
+      petPolicy || laundry || fencing || appliances.length || cooling || heating ||
+      depositAndFees || leaseTerm || rooms.length
+    );
+    if (!hasAny) return null;
+
+    return {
+      description,
+      zillowPrice,
+      homeStatus,
+      rentZestimate,
+      stories,
+      garageSpaces,
+      petPolicy,
+      laundry,
+      fencing,
+      appliances,
+      cooling,
+      heating,
+      depositAndFees,
+      leaseTerm,
+      rooms,
+    };
+  }
+
+  function extractDetailsFromDom() {
+    const descEl =
+      document.querySelector('[data-testid="description"] article') ||
+      document.querySelector('[data-testid="description"]') ||
+      document.querySelector('[data-testid="home-description-text-description-text"]');
+    const description = descEl?.textContent?.trim() ? descEl.textContent.trim().slice(0, 6000) : null;
+
+    const priceEl = document.querySelector('[data-testid="price"]');
+    const priceNum = priceEl?.textContent ? Number(priceEl.textContent.replace(/[^0-9]/g, "")) : 0;
+    const zillowPrice = priceNum >= 300 && priceNum <= 50000 ? priceNum : null;
+
+    if (!description && !zillowPrice) return null;
+    return {
+      description,
+      zillowPrice,
+      homeStatus: null,
+      rentZestimate: null,
+      stories: null,
+      garageSpaces: null,
+      petPolicy: null,
+      laundry: null,
+      fencing: null,
+      appliances: [],
+      cooling: null,
+      heating: null,
+      depositAndFees: null,
+      leaseTerm: null,
+      rooms: [],
+    };
+  }
+
   function collectFromNextData(targetZpid) {
     const prop = findPropertyInNextData(targetZpid);
-    if (!prop) return { urls: [], zpid: null, address: "" };
+    if (!prop) return { urls: [], zpid: null, address: "", details: null };
 
     const { add, urls } = makeCollector();
     const lists = [prop.responsivePhotos, prop.originalPhotos, prop.hugePhotos, prop.photos];
@@ -149,6 +282,7 @@
       urls: urls.slice(0, MAX_PHOTOS),
       zpid: propZpid,
       address: addrParts.length >= 2 ? `${prop.streetAddress}, ${prop.city}, ${prop.state} ${prop.zipcode || ""}`.trim() : "",
+      details: extractDetailsFromProperty(prop),
     };
   }
 
@@ -214,6 +348,7 @@
 
     const zpid = urlZpid || nextResult.zpid;
     const address = nextResult.address || extractAddress(!isStaleNextData);
+    const details = nextResult.details || extractDetailsFromDom();
 
     let images = nextResult.urls;
     if (images.length === 0) {
@@ -225,9 +360,9 @@
       images = urls;
     }
 
-    if (images.length === 0 || (!zpid && !address)) return;
+    if ((images.length === 0 && !details) || (!zpid && !address)) return;
 
-    const key = `${zpid ?? address}:${images[0]}:${images.length}`;
+    const key = `${zpid ?? address}:${images[0] || ""}:${images.length}:${details?.description?.length || 0}:${details?.rooms?.length || 0}`;
     if (key === lastSentKey) return;
     lastSentKey = key;
 
@@ -235,7 +370,7 @@
       chrome.runtime.sendMessage(
         {
           type: "MRW_CAPTURE",
-          payload: { zpid, address, images },
+          payload: { zpid, address, images, details },
         },
         (resp) => {
           if (chrome.runtime.lastError) {

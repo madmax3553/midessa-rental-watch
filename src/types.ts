@@ -109,6 +109,32 @@ export interface ReviewRecord {
   updatedAt: string;
 }
 
+export interface ZillowRoomInfo {
+  roomType: string;
+  level: string | null;
+  dimensions: string | null;
+}
+
+export interface ZillowDetailsRecord {
+  listingId: string;
+  description: string | null;
+  zillowPrice: number | null;
+  homeStatus: string | null;
+  rentZestimate: number | null;
+  stories: number | null;
+  garageSpaces: number | null;
+  petPolicy: string | null;
+  laundry: string | null;
+  fencing: string | null;
+  appliances: string[];
+  cooling: string | null;
+  heating: string | null;
+  depositAndFees: string | null;
+  leaseTerm: string | null;
+  rooms: ZillowRoomInfo[];
+  capturedAt: string;
+}
+
 export interface EnrichmentRecord {
   listingId: string;
   floorCount: number | null;
@@ -190,6 +216,7 @@ export interface StoredListing extends ListingRecord {
   triage: TriageRecord | null;
   deepDive: DeepDiveRecord | null;
   reviews?: Record<string, ReviewRecord>;
+  zillowDetails?: ZillowDetailsRecord | null;
 }
 
 export interface ScoredListing {

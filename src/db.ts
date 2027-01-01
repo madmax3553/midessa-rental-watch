@@ -16,6 +16,7 @@ import type {
   StoredListing,
   TriageRecord,
   TriageStatus,
+  ZillowDetailsRecord,
 } from "./types.ts";
 
 export interface UpsertOutcome {
@@ -130,6 +131,12 @@ export class RentalStore {
         notes TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL,
         PRIMARY KEY (listing_id, reviewer)
+      );
+
+      CREATE TABLE IF NOT EXISTS listing_zillow_details (
+        listing_id TEXT PRIMARY KEY,
+        details_json TEXT NOT NULL,
+        captured_at TEXT NOT NULL
       );
     `);
 
@@ -428,6 +435,28 @@ export class RentalStore {
     };
   }
 
+  saveZillowDetails(
+    listingId: string,
+    details: Omit<ZillowDetailsRecord, "listingId" | "capturedAt">,
+    nowIso = new Date().toISOString()
+  ): ZillowDetailsRecord {
+    const record: ZillowDetailsRecord = {
+      listingId,
+      ...details,
+      capturedAt: nowIso,
+    };
+    this.db
+      .query(
+        `INSERT INTO listing_zillow_details (listing_id, details_json, captured_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(listing_id) DO UPDATE SET
+           details_json = excluded.details_json,
+           captured_at = excluded.captured_at`
+      )
+      .run(listingId, JSON.stringify(record), nowIso);
+    return record;
+  }
+
   getDeepDive(listingId: string): DeepDiveRecord | null {
     const row = this.db
       .query<any, [string]>("SELECT * FROM listing_deep_dives WHERE listing_id = ?")
@@ -545,11 +574,13 @@ export class RentalStore {
           d.property_fetched_at, d.hoa_fee, d.owner_name, d.owner_type,
           d.owner_occupied, d.owner_mailing_state, d.last_sale_date, d.last_sale_price,
           d.property_raw_json, d.avm_fetched_at, d.avm_rent, d.avm_rent_low,
-          d.avm_rent_high, d.avm_comps, d.avm_raw_json
+          d.avm_rent_high, d.avm_comps, d.avm_raw_json,
+          zd.details_json AS zillow_details_json
         FROM listings l
         LEFT JOIN enrichments e ON e.listing_id = l.id
         LEFT JOIN listing_triage t ON t.listing_id = l.id
         LEFT JOIN listing_deep_dives d ON d.listing_id = l.id
+        LEFT JOIN listing_zillow_details zd ON zd.listing_id = l.id
         ${whereClause}`
       )
       .all();
@@ -621,6 +652,14 @@ export class RentalStore {
           ? this.rowToDeepDive({ ...r, listing_id: r.id })
           : null,
       reviews: reviewMap.get(r.id) ?? {},
+      zillowDetails: (() => {
+        if (!r.zillow_details_json) return null;
+        try {
+          return JSON.parse(r.zillow_details_json) as ZillowDetailsRecord;
+        } catch {
+          return null;
+        }
+      })(),
     }));
   }
 
