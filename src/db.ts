@@ -12,6 +12,7 @@ import type {
   PropertyRecordDetails,
   RentComp,
   RentEstimateRecord,
+  ReviewRecord,
   StoredListing,
   TriageRecord,
   TriageStatus,
@@ -120,6 +121,15 @@ export class RentalStore {
         avm_rent_high REAL,
         avm_comps TEXT NOT NULL DEFAULT '[]',
         avm_raw_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS listing_reviews (
+        listing_id TEXT NOT NULL,
+        reviewer TEXT NOT NULL,
+        rating INTEGER,
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (listing_id, reviewer)
       );
     `);
 
@@ -376,6 +386,48 @@ export class RentalStore {
     };
   }
 
+  saveReview(
+    listingId: string,
+    reviewer: string,
+    rating: number | null,
+    notes: string,
+    nowIso = new Date().toISOString()
+  ): ReviewRecord {
+    const cleanReviewer = reviewer.trim();
+    const cleanNotes = notes.trim();
+    if (rating === null && cleanNotes === "") {
+      this.db
+        .query("DELETE FROM listing_reviews WHERE listing_id = ? AND reviewer = ?")
+        .run(listingId, cleanReviewer);
+      return {
+        listingId,
+        reviewer: cleanReviewer,
+        rating: null,
+        notes: "",
+        updatedAt: nowIso,
+      };
+    }
+
+    this.db
+      .query(
+        `INSERT INTO listing_reviews (listing_id, reviewer, rating, notes, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(listing_id, reviewer) DO UPDATE SET
+           rating = excluded.rating,
+           notes = excluded.notes,
+           updated_at = excluded.updated_at`
+      )
+      .run(listingId, cleanReviewer, rating, notes, nowIso);
+
+    return {
+      listingId,
+      reviewer: cleanReviewer,
+      rating,
+      notes,
+      updatedAt: nowIso,
+    };
+  }
+
   getDeepDive(listingId: string): DeepDiveRecord | null {
     const row = this.db
       .query<any, [string]>("SELECT * FROM listing_deep_dives WHERE listing_id = ?")
@@ -490,6 +542,29 @@ export class RentalStore {
       )
       .all();
 
+    const reviewRows = this.db
+      .query<
+        { listing_id: string; reviewer: string; rating: number | null; notes: string; updated_at: string },
+        []
+      >("SELECT listing_id, reviewer, rating, notes, updated_at FROM listing_reviews")
+      .all();
+
+    const reviewMap = new Map<string, Record<string, ReviewRecord>>();
+    for (const rr of reviewRows) {
+      let bucket = reviewMap.get(rr.listing_id);
+      if (!bucket) {
+        bucket = {};
+        reviewMap.set(rr.listing_id, bucket);
+      }
+      bucket[rr.reviewer] = {
+        listingId: rr.listing_id,
+        reviewer: rr.reviewer,
+        rating: rr.rating != null ? Number(rr.rating) : null,
+        notes: rr.notes ?? "",
+        updatedAt: rr.updated_at,
+      };
+    }
+
     return rows.map((r) => ({
       id: r.id,
       formattedAddress: r.formatted_address,
@@ -533,6 +608,7 @@ export class RentalStore {
         r.property_fetched_at || r.avm_fetched_at
           ? this.rowToDeepDive({ ...r, listing_id: r.id })
           : null,
+      reviews: reviewMap.get(r.id) ?? {},
     }));
   }
 

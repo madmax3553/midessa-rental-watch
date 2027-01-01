@@ -89,6 +89,14 @@ export function loadConfig(configPath?: string): AppConfig {
       min_alert_score: Number(parsed.notifications?.min_alert_score ?? 40),
       digest_top_count: Number(parsed.notifications?.digest_top_count ?? 15),
     },
+    reviewers: {
+      names: (() => {
+        const raw = Array.isArray(parsed.reviewers?.names)
+          ? parsed.reviewers.names.map((n: unknown) => String(n).trim()).filter(Boolean)
+          : [];
+        return raw.length > 0 ? raw : ["Me", "Wife"];
+      })(),
+    },
     secrets: {
       rentcastApiKey: (process.env.RENTCAST_API_KEY ?? "").trim(),
       resendApiKey: (process.env.RESEND_API_KEY ?? "").trim(),

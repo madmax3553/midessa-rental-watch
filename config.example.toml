@@ -54,3 +54,7 @@ fiber_tiebreaker_bonus = 5
 min_alert_score = 40
 # How many top active matches to include in the daily digest
 digest_top_count = 15
+
+[reviewers]
+# Names shown in the Web UI reviewer switcher for side-by-side ranking & notes
+names = ["Me", "Wife"]

@@ -42,6 +42,9 @@ export interface AppConfig {
     min_alert_score: number;
     digest_top_count: number;
   };
+  reviewers: {
+    names: string[];
+  };
   secrets: {
     rentcastApiKey: string;
     resendApiKey: string;
@@ -94,6 +97,14 @@ export type TriageStatus = "new" | "saved" | "contacted" | "hidden";
 export interface TriageRecord {
   listingId: string;
   status: TriageStatus;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface ReviewRecord {
+  listingId: string;
+  reviewer: string;
+  rating: number | null;
   notes: string;
   updatedAt: string;
 }
@@ -178,6 +189,7 @@ export interface StoredListing extends ListingRecord {
   enrichment: EnrichmentRecord | null;
   triage: TriageRecord | null;
   deepDive: DeepDiveRecord | null;
+  reviews?: Record<string, ReviewRecord>;
 }
 
 export interface ScoredListing {

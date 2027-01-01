@@ -42,7 +42,7 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run deep-dive --limit 5                  # run 2 calls/home (max 10 calls) on top 5 distinct homes
    bun run deep-dive --saved                    # deep-dive only saved listings
 
-   # Browser UI for browsing, triaging, manual polling, deep dives, and photo galleries (0 API calls unless clicked):
+   # Browser UI for browsing, triaging, dual-reviewer ranking/compare, share links, AI decision prompts, deep dives, and photo galleries:
    bun run ui                                   # http://127.0.0.1:3456 (override with --host / --port)
    bun run ui:lan                               # http://0.0.0.0:3456 (reachable on LAN)
    ```

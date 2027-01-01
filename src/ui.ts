@@ -855,6 +855,263 @@ function renderUiHtml(): string {
       border: 1px dashed var(--border);
       border-radius: var(--radius);
     }
+
+    .reviewer-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+    }
+    .reviewer-pill {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .reviewer-pill:hover { color: var(--text); }
+    .reviewer-pill.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .ai-prompt-btn {
+      border: 1px solid var(--purple-border);
+      background: var(--purple-soft);
+      color: var(--purple);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .ai-prompt-btn:hover { background: var(--surface-hover); }
+
+    .card.highlighted {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft), 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .review-box {
+      margin-top: 9px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .review-me {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .review-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      min-width: 52px;
+    }
+    .stars-row {
+      display: inline-flex;
+      gap: 2px;
+      align-items: center;
+    }
+    .star-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 5px;
+      width: 26px;
+      height: 24px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .star-btn:hover { border-color: var(--amber); color: var(--amber); }
+    .star-btn.active {
+      background: var(--amber-soft);
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+    .review-note-input {
+      flex: 1;
+      min-width: 180px;
+      font-size: 12.5px !important;
+      padding: 5px 8px !important;
+    }
+    .review-status {
+      font-size: 11px;
+      color: var(--green);
+      min-width: 42px;
+      text-align: right;
+    }
+    .partner-reviews {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 4px;
+      border-top: 1px dashed var(--border-soft);
+    }
+    .partner-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .partner-chip strong { color: var(--text-secondary); }
+    .partner-stars { color: var(--amber); font-weight: 700; }
+
+    .compare-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .compare-toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .compare-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .compare-col {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .compare-col.is-me { border-color: var(--accent-border); }
+    .compare-col-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+    .compare-col-note {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+    }
+    .compare-col-empty { font-size: 12px; color: var(--muted); font-style: italic; }
+
+    .badge.agree-love { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .badge.agree-aligned { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .badge.agree-split { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .badge.agree-waiting { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 760px;
+      max-height: 88vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .modal-header h2 { margin: 0; font-size: 16px; }
+    .modal-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .modal-controls select,
+    .modal-controls input {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 12.5px;
+    }
+    .modal-controls input { flex: 1; min-width: 220px; }
+    .prompt-textarea {
+      width: 100%;
+      min-height: 300px;
+      max-height: 50vh;
+      resize: vertical;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--accent-border);
+      border-radius: 9px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 1100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
@@ -866,7 +1123,9 @@ function renderUiHtml(): string {
         <div class="poll-status" id="poll-status"></div>
       </div>
       <div class="header-right">
+        <div class="reviewer-switcher" id="reviewer-switcher" title="Switch active reviewer"></div>
         <div class="stats" id="stats-bar"></div>
+        <button class="ai-prompt-btn" id="ai-prompt-btn" type="button" title="Generate an AI decision prompt from your saved & rated listings">✨ AI Prompt</button>
         <button class="poll-btn" id="poll-btn" type="button" title="Pull latest active rentals from RentCast">↻ Poll RentCast</button>
         <button class="theme-btn" id="theme-toggle" type="button">☀️ Light</button>
       </div>
@@ -876,6 +1135,7 @@ function renderUiHtml(): string {
       <div class="tabs" id="triage-tabs">
         <button class="tab active" data-tab="active">Active (unhidden)</button>
         <button class="tab" data-tab="saved">Saved</button>
+        <button class="tab" data-tab="compare">Compare</button>
         <button class="tab" data-tab="contacted">Contacted</button>
         <button class="tab" data-tab="hidden">Hidden</button>
         <button class="tab" data-tab="all">All</button>
@@ -911,9 +1171,33 @@ function renderUiHtml(): string {
     <div class="cards" id="cards"></div>
   </div>
 
+  <div class="modal-backdrop" id="prompt-modal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="prompt-modal-title">
+      <div class="modal-header">
+        <h2 id="prompt-modal-title">✨ AI Decision Prompt</h2>
+        <button class="triage-btn" id="prompt-close-btn" type="button">✕ Close</button>
+      </div>
+      <div class="modal-controls">
+        <select id="prompt-scope">
+          <option value="shortlist">Shortlist (Saved, Contacted &amp; Rated)</option>
+          <option value="current">Current filtered view</option>
+        </select>
+        <input id="prompt-extra" type="text" placeholder="Optional priorities (e.g., quiet street, fenced yard, move-in next month)..." />
+      </div>
+      <textarea class="prompt-textarea" id="prompt-output" spellcheck="false"></textarea>
+      <div class="modal-actions">
+        <button class="triage-btn" id="prompt-copy-btn" type="button">📋 Copy Prompt</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
   <script>
     const SORT_FIELDS = [
       { key: "score", label: "Score", defaultDir: "desc" },
+      { key: "combined", label: "Combined ★", defaultDir: "desc" },
+      { key: "myRating", label: "My ★", defaultDir: "desc" },
       { key: "price", label: "Rent", defaultDir: "asc" },
       { key: "work", label: "Work Drive", defaultDir: "asc" },
       { key: "airport", label: "Airport", defaultDir: "asc" },
@@ -927,6 +1211,8 @@ function renderUiHtml(): string {
     const state = {
       items: [],
       meta: null,
+      reviewer: "",
+      highlightedId: null,
       tab: "active",
       selectedZips: new Set(),
       search: "",
@@ -966,6 +1252,234 @@ function renderUiHtml(): string {
 
     const getStatus = (item) => item.listing.triage?.status ?? "new";
     const getNotes = (item) => item.listing.triage?.notes ?? "";
+    const getReviewers = () => (state.meta?.reviewers?.length ? state.meta.reviewers : ["Me", "Wife"]);
+    const getReview = (item, name) => item.listing.reviews?.[name] ?? { rating: null, notes: "" };
+
+    function getCombinedRating(item) {
+      const ratings = getReviewers()
+        .map((name) => getReview(item, name).rating)
+        .filter((r) => typeof r === "number" && r > 0);
+      if (ratings.length === 0) return null;
+      return ratings.reduce((a, b) => a + b, 0) / ratings.length;
+    }
+
+    function isShortlisted(item) {
+      const st = getStatus(item);
+      if (st === "hidden") return false;
+      if (st === "saved" || st === "contacted") return true;
+      return getReviewers().some((name) => {
+        const rev = getReview(item, name);
+        return (typeof rev.rating === "number" && rev.rating > 0) || Boolean((rev.notes || "").trim());
+      });
+    }
+
+    function getAgreementInfo(item) {
+      const reviewers = getReviewers();
+      const rated = reviewers
+        .map((name) => ({ name, rating: getReview(item, name).rating }))
+        .filter((x) => typeof x.rating === "number" && x.rating > 0);
+      if (rated.length === 0) return { label: "Unrated", cls: "" };
+      if (rated.length < reviewers.length) {
+        const missing = reviewers.filter((n) => !rated.some((r) => r.name === n));
+        return { label: "Waiting on " + missing.join(", "), cls: "agree-waiting" };
+      }
+      const vals = rated.map((r) => r.rating);
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      if (min >= 4) return { label: "Both love it", cls: "agree-love" };
+      if (max - min >= 2) return { label: "Split opinion (" + min + " vs " + max + ")", cls: "agree-split" };
+      return { label: "Aligned", cls: "agree-aligned" };
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {
+        // Fall through to execCommand fallback (needed on non-HTTPS LAN origins)
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    async function shareLink(url, title) {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, url });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      const ok = await copyText(url);
+      showToast(ok ? "Share link copied!" : "Copy failed — link: " + url);
+    }
+
+    function renderReviewerSwitcher() {
+      const wrap = document.getElementById("reviewer-switcher");
+      const reviewers = getReviewers();
+      wrap.innerHTML = reviewers
+        .map(
+          (name) =>
+            '<button class="reviewer-pill ' +
+            (state.reviewer === name ? "active" : "") +
+            '" type="button" data-reviewer="' +
+            esc(name) +
+            '">' +
+            esc(name) +
+            "</button>"
+        )
+        .join("");
+      wrap.querySelectorAll("[data-reviewer]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.reviewer = btn.getAttribute("data-reviewer");
+          localStorage.setItem("mrw-reviewer", state.reviewer);
+          renderReviewerSwitcher();
+          renderList();
+        });
+      });
+    }
+
+    async function saveReview(listingId, reviewer, rating, notes, statusEl) {
+      const res = await fetch("/api/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listingId, reviewer, rating, notes }),
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      const target = state.items.find((i) => i.listing.id === listingId);
+      if (target) {
+        if (!target.listing.reviews) target.listing.reviews = {};
+        if (body.review.rating === null && !(body.review.notes || "").trim()) {
+          delete target.listing.reviews[reviewer];
+        } else {
+          target.listing.reviews[reviewer] = body.review;
+        }
+      }
+      renderStats();
+      if (statusEl) {
+        statusEl.textContent = "Saved";
+        setTimeout(() => {
+          if (statusEl.textContent === "Saved") statusEl.textContent = "";
+        }, 1500);
+      }
+    }
+
+    function buildAiDecisionPrompt(scope, extraContext) {
+      const reviewers = getReviewers();
+      const source =
+        scope === "current"
+          ? filterAndSort()
+          : state.items
+              .filter((i) => isShortlisted(i))
+              .sort((a, b) => {
+                const ca = getCombinedRating(a) ?? -1;
+                const cb = getCombinedRating(b) ?? -1;
+                if (cb !== ca) return cb - ca;
+                return b.score - a.score;
+              });
+
+      if (source.length === 0) {
+        return "No saved or rated listings yet. Save or rate a few homes first, then generate the decision prompt!";
+      }
+
+      const lines = [
+        "We are choosing a rental home together (" + reviewers.join(" & ") + ").",
+        "Commute targets: " + state.meta.workLabel + " (work) and " + state.meta.airportLabel + " (airport).",
+      ];
+      if (extraContext && extraContext.trim()) {
+        lines.push("Extra priorities / context: " + extraContext.trim());
+      }
+      lines.push(
+        "",
+        "Please analyze the " + source.length + " candidate rental" + (source.length === 1 ? "" : "s") + " below and help us decide:",
+        "1. Rank our Top 3 choices with clear trade-off reasoning.",
+        "2. Highlight where " + reviewers.join(" and ") + " agree vs. disagree, and help us weigh those differences.",
+        "3. Flag any pricing, commute, HOA, or landlord red flags.",
+        "4. Suggest specific questions to ask the landlord/agent before touring or applying.",
+        "",
+        "---",
+        ""
+      );
+
+      source.forEach((item, idx) => {
+        const l = item.listing;
+        const e = l.enrichment;
+        const dd = l.deepDive;
+        const combined = getCombinedRating(item);
+        const st = getStatus(item);
+        lines.push("### " + (idx + 1) + ". " + l.formattedAddress + " — " + fmtMoney(l.price));
+        const meta = ["App Score: " + item.score];
+        if (st !== "new") meta.push("Status: " + st);
+        if (combined != null) meta.push("Combined Rating: " + combined.toFixed(1) + "/5");
+        if (l.previousPrice != null && l.price < l.previousPrice) {
+          meta.push("Price Drop: -$" + Math.round(l.previousPrice - l.price) + "/mo");
+        }
+        lines.push("- " + meta.join(" | "));
+        lines.push("- Specs: " + fmtSpecs(item));
+        if (e?.fiberStatus === "fiber_likely") {
+          lines.push("- Internet: Fiber likely" + (e.fiberProviders?.length ? " (" + e.fiberProviders.join(", ") + ")" : ""));
+        }
+        if (dd) {
+          const ddParts = [];
+          if (dd.avmRent) {
+            const diff = Math.round(l.price - dd.avmRent);
+            ddParts.push("RentCast AVM: $" + Math.round(dd.avmRent).toLocaleString() + "/mo (" + (diff >= 0 ? "+" : "") + "$" + diff + ")");
+          }
+          if (dd.hoaFee != null) ddParts.push("HOA: $" + Math.round(dd.hoaFee) + "/mo");
+          if (dd.ownerName) {
+            ddParts.push("Owner: " + dd.ownerName + (dd.ownerType ? " (" + dd.ownerType + (dd.ownerMailingState ? ", " + dd.ownerMailingState : "") + ")" : ""));
+          }
+          if (ddParts.length) lines.push("- Deep Dive: " + ddParts.join(" | "));
+        }
+        const sharedNote = getNotes(item).trim();
+        if (sharedNote) lines.push("- Shared Notes: " + sharedNote);
+        for (const name of reviewers) {
+          const rev = getReview(item, name);
+          const ratingTxt = rev.rating ? rev.rating + "/5" : "unrated";
+          const noteTxt = (rev.notes || "").trim();
+          lines.push("- " + name + ": " + ratingTxt + (noteTxt ? " — " + noteTxt : ""));
+        }
+        lines.push("");
+      });
+
+      return lines.join("\\n").trim();
+    }
+
+    function openPromptModal(defaultScope) {
+      const modal = document.getElementById("prompt-modal");
+      const scopeEl = document.getElementById("prompt-scope");
+      const extraEl = document.getElementById("prompt-extra");
+      const outEl = document.getElementById("prompt-output");
+      if (defaultScope) scopeEl.value = defaultScope;
+      outEl.value = buildAiDecisionPrompt(scopeEl.value, extraEl.value);
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+    }
 
     function syncThemeButton() {
       const btn = document.getElementById("theme-toggle");
@@ -1058,23 +1572,25 @@ function renderUiHtml(): string {
     }
 
     function renderStats() {
-      const counts = { total: state.items.length, saved: 0, contacted: 0, hidden: 0 };
+      const counts = { total: state.items.length, saved: 0, compare: 0, contacted: 0, hidden: 0 };
       for (const item of state.items) {
         const st = getStatus(item);
         if (st === "saved") counts.saved++;
         else if (st === "contacted") counts.contacted++;
         else if (st === "hidden") counts.hidden++;
+        if (isShortlisted(item)) counts.compare++;
       }
 
       document.getElementById("stats-bar").innerHTML =
         '<span class="stat-pill"><strong>' + counts.total + "</strong> in DB</span>" +
         '<span class="stat-pill"><strong>' + counts.saved + "</strong> saved</span>" +
-        '<span class="stat-pill"><strong>' + counts.contacted + "</strong> contacted</span>" +
+        '<span class="stat-pill"><strong>' + counts.compare + "</strong> shortlisted</span>" +
         '<span class="stat-pill"><strong>' + counts.hidden + "</strong> hidden</span>";
 
       const tabLabels = {
         active: "Active (" + (counts.total - counts.hidden) + ")",
         saved: "Saved (" + counts.saved + ")",
+        compare: "Compare (" + counts.compare + ")",
         contacted: "Contacted (" + counts.contacted + ")",
         hidden: "Hidden (" + counts.hidden + ")",
         all: "All (" + counts.total + ")",
@@ -1090,6 +1606,8 @@ function renderUiHtml(): string {
       const l = item.listing;
       const e = l.enrichment;
       switch (key) {
+        case "combined": return getCombinedRating(item) ?? (dir === "asc" ? 99 : -1);
+        case "myRating": return getReview(item, state.reviewer).rating ?? (dir === "asc" ? 99 : -1);
         case "price": return l.price;
         case "work": return e?.workDriveMinutes ?? (dir === "asc" ? 9999 : -1);
         case "airport": return e?.airportDriveMinutes ?? (dir === "asc" ? 9999 : -1);
@@ -1111,18 +1629,23 @@ function renderUiHtml(): string {
         const l = item.listing;
         const st = getStatus(item);
 
-        if (state.tab === "active" && st === "hidden") return false;
-        if (state.tab === "saved" && st !== "saved") return false;
-        if (state.tab === "contacted" && st !== "contacted") return false;
-        if (state.tab === "hidden" && st !== "hidden") return false;
+        if (state.tab === "compare") {
+          if (!isShortlisted(item)) return false;
+        } else {
+          if (state.tab === "active" && st === "hidden") return false;
+          if (state.tab === "saved" && st !== "saved") return false;
+          if (state.tab === "contacted" && st !== "contacted") return false;
+          if (state.tab === "hidden" && st !== "hidden") return false;
 
-        if (state.selectedZips.size > 0 && !state.selectedZips.has(l.zipCode)) return false;
-        if (state.maxPrice != null && state.maxPrice > 0 && l.price > state.maxPrice) return false;
-        if (l.bedrooms != null && l.bedrooms < state.minBeds) return false;
-        if (l.bathrooms != null && l.bathrooms < state.minBaths) return false;
-        if (allowedTypes.size > 0 && !allowedTypes.has(l.propertyType.toLowerCase())) return false;
+          if (state.selectedZips.size > 0 && !state.selectedZips.has(l.zipCode)) return false;
+          if (state.maxPrice != null && state.maxPrice > 0 && l.price > state.maxPrice) return false;
+          if (l.bedrooms != null && l.bedrooms < state.minBeds) return false;
+          if (l.bathrooms != null && l.bathrooms < state.minBaths) return false;
+          if (allowedTypes.size > 0 && !allowedTypes.has(l.propertyType.toLowerCase())) return false;
+        }
 
         if (q) {
+          const reviewTexts = getReviewers().map((n) => getReview(item, n).notes);
           const hay = [
             l.formattedAddress,
             l.zipCode,
@@ -1131,6 +1654,7 @@ function renderUiHtml(): string {
             l.agentEmail,
             l.agentPhone,
             getNotes(item),
+            ...reviewTexts,
           ]
             .filter(Boolean)
             .join(" ")
@@ -1199,11 +1723,28 @@ function renderUiHtml(): string {
         "Showing " + list.length + " of " + state.items.length + " active listings";
 
       if (list.length === 0) {
-        container.innerHTML = '<div class="empty">No listings match the current filters.</div>';
+        container.innerHTML =
+          state.tab === "compare"
+            ? '<div class="empty">No saved or rated listings to compare yet. Star-rate or Save a few homes first!</div>'
+            : '<div class="empty">No listings match the current filters.</div>';
         return;
       }
 
-      container.innerHTML = list
+      const reviewers = getReviewers();
+      const others = reviewers.filter((n) => n !== state.reviewer);
+
+      const compareToolbarHtml =
+        state.tab === "compare"
+          ? '<div class="compare-toolbar">' +
+              '<div><strong>Side-by-Side Compare</strong> · Reviewing as <strong>' + esc(state.reviewer) + "</strong></div>" +
+              '<div class="compare-toolbar-actions">' +
+                '<button class="link-btn secondary" type="button" id="share-compare-btn">🔗 Share Compare</button>' +
+                '<button class="ai-prompt-btn" type="button" id="compare-ai-prompt-btn">✨ Copy AI Decision Prompt</button>' +
+              "</div>" +
+            "</div>"
+          : "";
+
+      container.innerHTML = compareToolbarHtml + list
         .map((item) => {
           const l = item.listing;
           const e = l.enrichment;
@@ -1348,8 +1889,88 @@ function renderUiHtml(): string {
             );
           }
 
+          const myRev = getReview(item, state.reviewer);
+          const combined = getCombinedRating(item);
+          const agree = getAgreementInfo(item);
+          const combinedBadge =
+            combined != null
+              ? '<span class="badge deal-fair" title="Average rating across reviewers">★ ' + combined.toFixed(1) + "/5</span>"
+              : "";
+          const agreeBadge =
+            state.tab === "compare" && agree.label !== "Unrated"
+              ? '<span class="badge ' + esc(agree.cls) + '">' + esc(agree.label) + "</span>"
+              : "";
+
+          const myStarsHtml = [1, 2, 3, 4, 5]
+            .map(
+              (n) =>
+                '<button class="star-btn ' +
+                (myRev.rating && n <= myRev.rating ? "active" : "") +
+                '" type="button" data-rate="' +
+                n +
+                '" title="Rate ' +
+                n +
+                '/5 (click again to clear)">★</button>'
+            )
+            .join("");
+
+          let reviewSectionHtml = "";
+          if (state.tab === "compare") {
+            const cols = reviewers
+              .map((name) => {
+                const rev = getReview(item, name);
+                const isMe = name === state.reviewer;
+                if (isMe) {
+                  return (
+                    '<div class="compare-col is-me">' +
+                      '<div class="compare-col-head"><span>' + esc(name) + ' (you)</span><span class="stars-row">' + myStarsHtml + "</span></div>" +
+                      '<input class="review-note-input" type="text" placeholder="Your thoughts on this home..." value="' + esc(rev.notes || "") + '" />' +
+                      '<span class="review-status"></span>' +
+                    "</div>"
+                  );
+                }
+                return (
+                  '<div class="compare-col">' +
+                    '<div class="compare-col-head"><span>' + esc(name) + '</span><span class="partner-stars">' +
+                      (rev.rating ? "★ " + rev.rating + "/5" : "Unrated") +
+                    "</span></div>" +
+                    (rev.notes && rev.notes.trim()
+                      ? '<div class="compare-col-note">' + esc(rev.notes) + "</div>"
+                      : '<div class="compare-col-empty">No thoughts added yet</div>') +
+                  "</div>"
+                );
+              })
+              .join("");
+            reviewSectionHtml = '<div class="compare-cols">' + cols + "</div>";
+          } else {
+            const partnerChips = others
+              .map((name) => {
+                const rev = getReview(item, name);
+                if (!rev.rating && !(rev.notes || "").trim()) {
+                  return '<span class="partner-chip"><strong>' + esc(name) + ":</strong> <span>not rated yet</span></span>";
+                }
+                return (
+                  '<span class="partner-chip"><strong>' + esc(name) + ":</strong> " +
+                  (rev.rating ? '<span class="partner-stars">★ ' + rev.rating + "/5</span>" : "") +
+                  (rev.notes && rev.notes.trim() ? "<span>“" + esc(rev.notes) + "”</span>" : "") +
+                  "</span>"
+                );
+              })
+              .join("");
+            reviewSectionHtml =
+              '<div class="review-box">' +
+                '<div class="review-me">' +
+                  '<span class="review-label">' + esc(state.reviewer) + ":</span>" +
+                  '<span class="stars-row">' + myStarsHtml + "</span>" +
+                  '<input class="review-note-input" type="text" placeholder="' + esc(state.reviewer) + ' thoughts (e.g., love the kitchen, too close to highway)..." value="' + esc(myRev.notes || "") + '" />' +
+                  '<span class="review-status"></span>' +
+                "</div>" +
+                (partnerChips ? '<div class="partner-reviews">' + partnerChips + "</div>" : "") +
+              "</div>";
+          }
+
           return (
-            '<div class="card status-' + esc(st) + '" data-id="' + esc(l.id) + '">' +
+            '<div class="card status-' + esc(st) + (l.id === state.highlightedId ? " highlighted" : "") + '" data-id="' + esc(l.id) + '">' +
               '<div class="thumb-wrap">' +
                 '<a class="thumb-link" href="' + esc(zillowHref) + '" target="_blank" rel="noopener noreferrer" title="Open on Zillow">' +
                   '<img class="thumb-img" src="' + esc(thumbUrl) + '" alt="' + esc(l.formattedAddress) + '" loading="lazy" />' +
@@ -1377,6 +1998,8 @@ function renderUiHtml(): string {
                 "</div>" +
                 '<div class="badges">' +
                   '<span class="badge score">Score ' + item.score + "</span>" +
+                  combinedBadge +
+                  agreeBadge +
                   dealBadge +
                   clusterBadge +
                   statusBadge +
@@ -1394,6 +2017,7 @@ function renderUiHtml(): string {
                     '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="_blank" rel="noopener noreferrer">Street View ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="_blank" rel="noopener noreferrer">Google ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.attFiber) + '" target="_blank" rel="noopener noreferrer">AT&amp;T Fiber ↗</a>' +
+                    '<button class="link-btn secondary" type="button" data-share title="Copy direct link to this listing">🔗 Share</button>' +
                     deepDiveBtnHtml +
                   "</div>" +
                   '<div class="triage-btns">' +
@@ -1402,8 +2026,9 @@ function renderUiHtml(): string {
                     '<button class="triage-btn ' + (st === "hidden" ? "active-hidden" : "") + '" data-set-status="hidden">✕ Hide</button>' +
                   "</div>" +
                 "</div>" +
+                reviewSectionHtml +
                 '<div class="notes-row">' +
-                  '<input class="notes-input" type="text" placeholder="Add notes (e.g., fenced yard, called agent, tour Tuesday)..." value="' + esc(notes) + '" />' +
+                  '<input class="notes-input" type="text" placeholder="Shared notes (e.g., called agent, tour Tuesday, deposit amount)..." value="' + esc(notes) + '" />' +
                   '<span class="notes-status"></span>' +
                 "</div>" +
               "</div>" +
@@ -1412,10 +2037,54 @@ function renderUiHtml(): string {
         })
         .join("");
 
+      document.getElementById("share-compare-btn")?.addEventListener("click", () => {
+        const shareUrl = location.origin + "/?tab=compare";
+        shareLink(shareUrl, "Midessa Rental Watch — Compare Shortlist");
+      });
+
+      document.getElementById("compare-ai-prompt-btn")?.addEventListener("click", () => {
+        openPromptModal("shortlist");
+      });
+
       container.querySelectorAll(".card").forEach((card) => {
         const id = card.getAttribute("data-id");
         const input = card.querySelector(".notes-input");
         const statusEl = card.querySelector(".notes-status");
+        const revInput = card.querySelector(".review-note-input");
+        const revStatusEl = card.querySelector(".review-status");
+
+        card.querySelector("[data-share]")?.addEventListener("click", () => {
+          const item = state.items.find((i) => i.listing.id === id);
+          const addr = item?.listing?.formattedAddress || id;
+          const shareUrl = location.origin + "/?listing=" + encodeURIComponent(id);
+          shareLink(shareUrl, addr);
+        });
+
+        card.querySelectorAll("[data-rate]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const val = Number(btn.getAttribute("data-rate"));
+            const item = state.items.find((i) => i.listing.id === id);
+            const cur = getReview(item, state.reviewer);
+            const nextRating = cur.rating === val ? null : val;
+            await saveReview(id, state.reviewer, nextRating, revInput ? revInput.value : cur.notes || "", revStatusEl);
+            renderList();
+          });
+        });
+
+        if (revInput) {
+          let lastSavedRevNote = revInput.value;
+          const persistRevNote = async () => {
+            if (revInput.value === lastSavedRevNote) return;
+            lastSavedRevNote = revInput.value;
+            const item = state.items.find((i) => i.listing.id === id);
+            const cur = getReview(item, state.reviewer);
+            await saveReview(id, state.reviewer, cur.rating ?? null, revInput.value, revStatusEl);
+          };
+          revInput.addEventListener("blur", persistRevNote);
+          revInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") revInput.blur();
+          });
+        }
 
         card.querySelectorAll("[data-nav]").forEach((btn) => {
           btn.addEventListener("click", (e) => {
@@ -1527,18 +2196,31 @@ function renderUiHtml(): string {
         const res = await fetch("/api/listings");
         if (!res.ok) return;
         const data = await res.json();
-        const incoming = new Map(data.items.map((i) => [i.listing.id, i.photoCount || 0]));
+        const incoming = new Map(data.items.map((i) => [i.listing.id, i]));
         let changed = false;
         for (const item of state.items) {
-          const nextCount = incoming.get(item.listing.id) ?? 0;
+          const fresh = incoming.get(item.listing.id);
+          if (!fresh) continue;
+          const nextCount = fresh.photoCount || 0;
           if (nextCount !== (item.photoCount || 0)) {
             item.photoCount = nextCount;
             state.thumbIdx[item.listing.id] = 0;
             state.thumbBust[item.listing.id] = Date.now();
             changed = true;
           }
+          if (JSON.stringify(fresh.listing.reviews || {}) !== JSON.stringify(item.listing.reviews || {})) {
+            item.listing.reviews = fresh.listing.reviews || {};
+            changed = true;
+          }
+          if (JSON.stringify(fresh.listing.triage || null) !== JSON.stringify(item.listing.triage || null)) {
+            item.listing.triage = fresh.listing.triage || null;
+            changed = true;
+          }
         }
-        if (changed) renderList();
+        if (changed) {
+          renderStats();
+          renderList();
+        }
       } catch {
         // Ignore transient errors
       }
@@ -1674,10 +2356,71 @@ function renderUiHtml(): string {
         renderList();
       });
 
+      const reviewers = getReviewers();
+      const savedReviewer = localStorage.getItem("mrw-reviewer");
+      state.reviewer = savedReviewer && reviewers.includes(savedReviewer) ? savedReviewer : reviewers[0];
+      renderReviewerSwitcher();
+
+      const promptModal = document.getElementById("prompt-modal");
+      const promptScope = document.getElementById("prompt-scope");
+      const promptExtra = document.getElementById("prompt-extra");
+      const promptOutput = document.getElementById("prompt-output");
+      const closePromptModal = () => {
+        promptModal.classList.remove("open");
+        promptModal.setAttribute("aria-hidden", "true");
+      };
+      document.getElementById("ai-prompt-btn").addEventListener("click", () => {
+        openPromptModal(state.tab === "compare" ? "shortlist" : "shortlist");
+      });
+      document.getElementById("prompt-close-btn").addEventListener("click", closePromptModal);
+      promptModal.addEventListener("click", (e) => {
+        if (e.target === promptModal) closePromptModal();
+      });
+      promptScope.addEventListener("change", () => {
+        promptOutput.value = buildAiDecisionPrompt(promptScope.value, promptExtra.value);
+      });
+      promptExtra.addEventListener("input", () => {
+        promptOutput.value = buildAiDecisionPrompt(promptScope.value, promptExtra.value);
+      });
+      document.getElementById("prompt-copy-btn").addEventListener("click", async () => {
+        const ok = await copyText(promptOutput.value);
+        showToast(ok ? "AI decision prompt copied!" : "Select and copy the prompt manually.");
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      const deepListingId = params.get("listing");
+      const deepTab = params.get("tab");
+      const validTabs = new Set(["active", "saved", "compare", "contacted", "hidden", "all"]);
+      if (deepTab && validTabs.has(deepTab)) {
+        state.tab = deepTab;
+      }
+
+      if (deepListingId) {
+        const target = state.items.find((i) => i.listing.id === deepListingId);
+        if (target) {
+          state.highlightedId = deepListingId;
+          state.tab = "all";
+          state.maxPrice = null;
+          state.minBeds = 0;
+          state.minBaths = 0;
+          state.selectedZips = new Set(data.meta.allZips);
+          document.getElementById("f-max-price").value = "";
+          document.getElementById("f-min-beds").value = "0";
+          document.getElementById("f-min-baths").value = "0";
+        }
+      }
+
       renderSortBar();
       renderZipBar();
       renderStats();
       renderList();
+
+      if (state.highlightedId) {
+        const cardEl = document.querySelector('.card[data-id="' + CSS.escape(state.highlightedId) + '"]');
+        if (cardEl) {
+          cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
     }
 
     init();
@@ -1744,6 +2487,7 @@ export async function startUiServer(
             lastPoll: store.getLastPollRun(),
             workLabel: config.commute.work.label,
             airportLabel: config.commute.airport.label,
+            reviewers: config.reviewers.names,
             hasGoogleStreetView,
             allZips,
             defaults: {
@@ -1966,6 +2710,37 @@ export async function startUiServer(
 
           const saved = store.saveTriage(listingId, status, notes);
           return Response.json(saved);
+        } catch {
+          return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+        }
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/review") {
+        try {
+          const body = (await req.json()) as {
+            listingId?: unknown;
+            reviewer?: unknown;
+            rating?: unknown;
+            notes?: unknown;
+          };
+          const listingId = typeof body.listingId === "string" ? body.listingId.trim() : "";
+          const reviewer = typeof body.reviewer === "string" ? body.reviewer.trim() : "";
+          const notes = typeof body.notes === "string" ? body.notes : "";
+          let rating: number | null = null;
+          if (body.rating !== null && body.rating !== undefined) {
+            const num = Number(body.rating);
+            if (!Number.isInteger(num) || num < 1 || num > 5) {
+              return Response.json({ error: "rating must be null or integer 1..5" }, { status: 400 });
+            }
+            rating = num;
+          }
+
+          if (!listingId || !reviewer || reviewer.length > 40) {
+            return Response.json({ error: "Invalid listingId or reviewer" }, { status: 400 });
+          }
+
+          const review = store.saveReview(listingId, reviewer, rating, notes);
+          return Response.json({ ok: true, review });
         } catch {
           return Response.json({ error: "Invalid JSON body" }, { status: 400 });
         }
