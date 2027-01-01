@@ -13,7 +13,7 @@ import { formatDateLocal, runPoll } from "./poll.ts";
 import { buildListingClusters, scoreListing } from "./scoring.ts";
 import type { AppConfig, StoredListing, TriageStatus } from "./types.ts";
 
-const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "hidden"]);
+const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "off_market", "hidden"]);
 const THUMB_DIR = resolve(PROJECT_ROOT, "data/thumbs");
 const MAX_CAPTURED_PHOTOS = 8;
 
@@ -745,6 +745,7 @@ function renderUiHtml(): string {
     .badge.fiber { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.saved { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.contacted { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+    .badge.off_market { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
     .badge.hidden { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
     .badge.deal-good { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.deal-high { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
@@ -841,7 +842,10 @@ function renderUiHtml(): string {
     .triage-btn:hover { background: var(--surface-hover); color: var(--text); }
     .triage-btn.active-saved { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .triage-btn.active-contacted { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+    .triage-btn.active-off_market { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
     .triage-btn.active-hidden { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .card.is-off-market { opacity: 0.74; }
+    .card.is-off-market .address { text-decoration: line-through; text-decoration-color: var(--muted); }
 
     .notes-row { display: flex; gap: 8px; align-items: center; margin-top: 9px; }
     .notes-input { flex: 1; font-size: 12.5px !important; padding: 6px 9px !important; }
@@ -1137,6 +1141,7 @@ function renderUiHtml(): string {
         <button class="tab" data-tab="saved">Saved</button>
         <button class="tab" data-tab="compare">Compare</button>
         <button class="tab" data-tab="contacted">Contacted</button>
+        <button class="tab" data-tab="off_market">Off Market</button>
         <button class="tab" data-tab="hidden">Hidden</button>
         <button class="tab" data-tab="all">All</button>
       </div>
@@ -1252,6 +1257,7 @@ function renderUiHtml(): string {
 
     const getStatus = (item) => item.listing.triage?.status ?? "new";
     const getNotes = (item) => item.listing.triage?.notes ?? "";
+    const isOffMarket = (item) => getStatus(item) === "off_market" || !item.listing.active;
     const getReviewers = () => (state.meta?.reviewers?.length ? state.meta.reviewers : ["Me", "Wife"]);
     const getReview = (item, name) => item.listing.reviews?.[name] ?? { rating: null, notes: "" };
 
@@ -1265,7 +1271,7 @@ function renderUiHtml(): string {
 
     function isShortlisted(item) {
       const st = getStatus(item);
-      if (st === "hidden") return false;
+      if (st === "hidden" || isOffMarket(item)) return false;
       if (st === "saved" || st === "contacted") return true;
       return getReviewers().some((name) => {
         const rev = getReview(item, name);
@@ -1572,26 +1578,35 @@ function renderUiHtml(): string {
     }
 
     function renderStats() {
-      const counts = { total: state.items.length, saved: 0, compare: 0, contacted: 0, hidden: 0 };
+      const counts = { total: state.items.length, active: 0, saved: 0, compare: 0, contacted: 0, offMarket: 0, hidden: 0 };
       for (const item of state.items) {
         const st = getStatus(item);
-        if (st === "saved") counts.saved++;
-        else if (st === "contacted") counts.contacted++;
-        else if (st === "hidden") counts.hidden++;
+        const off = isOffMarket(item);
+        if (st === "hidden") {
+          counts.hidden++;
+        } else if (off) {
+          counts.offMarket++;
+        } else {
+          counts.active++;
+          if (st === "saved") counts.saved++;
+          else if (st === "contacted") counts.contacted++;
+        }
         if (isShortlisted(item)) counts.compare++;
       }
 
       document.getElementById("stats-bar").innerHTML =
-        '<span class="stat-pill"><strong>' + counts.total + "</strong> in DB</span>" +
+        '<span class="stat-pill"><strong>' + counts.active + "</strong> active</span>" +
         '<span class="stat-pill"><strong>' + counts.saved + "</strong> saved</span>" +
         '<span class="stat-pill"><strong>' + counts.compare + "</strong> shortlisted</span>" +
+        (counts.offMarket > 0 ? '<span class="stat-pill"><strong>' + counts.offMarket + "</strong> off market</span>" : "") +
         '<span class="stat-pill"><strong>' + counts.hidden + "</strong> hidden</span>";
 
       const tabLabels = {
-        active: "Active (" + (counts.total - counts.hidden) + ")",
+        active: "Active (" + counts.active + ")",
         saved: "Saved (" + counts.saved + ")",
         compare: "Compare (" + counts.compare + ")",
         contacted: "Contacted (" + counts.contacted + ")",
+        off_market: "Off Market (" + counts.offMarket + ")",
         hidden: "Hidden (" + counts.hidden + ")",
         all: "All (" + counts.total + ")",
       };
@@ -1629,12 +1644,16 @@ function renderUiHtml(): string {
         const l = item.listing;
         const st = getStatus(item);
 
+        const off = isOffMarket(item);
+
         if (state.tab === "compare") {
           if (!isShortlisted(item)) return false;
+        } else if (state.tab === "off_market") {
+          if (!off || st === "hidden") return false;
         } else {
-          if (state.tab === "active" && st === "hidden") return false;
-          if (state.tab === "saved" && st !== "saved") return false;
-          if (state.tab === "contacted" && st !== "contacted") return false;
+          if (state.tab === "active" && (st === "hidden" || off)) return false;
+          if (state.tab === "saved" && (st !== "saved" || off)) return false;
+          if (state.tab === "contacted" && (st !== "contacted" || off)) return false;
           if (state.tab === "hidden" && st !== "hidden") return false;
 
           if (state.selectedZips.size > 0 && !state.selectedZips.has(l.zipCode)) return false;
@@ -1764,8 +1783,16 @@ function renderUiHtml(): string {
                 "</span>"
               : "";
 
+          const off = isOffMarket(item);
+          const offMarketBadge =
+            st === "off_market"
+              ? '<span class="badge off_market">Off Market</span>'
+              : !l.active
+                ? '<span class="badge off_market">Off Market (delisted)</span>'
+                : "";
+
           const statusBadge =
-            st !== "new"
+            st !== "new" && st !== "off_market"
               ? '<span class="badge ' + esc(st) + '">' + esc(st.charAt(0).toUpperCase() + st.slice(1)) + "</span>"
               : "";
 
@@ -1970,7 +1997,7 @@ function renderUiHtml(): string {
           }
 
           return (
-            '<div class="card status-' + esc(st) + (l.id === state.highlightedId ? " highlighted" : "") + '" data-id="' + esc(l.id) + '">' +
+            '<div class="card status-' + esc(st) + (off ? " is-off-market" : "") + (l.id === state.highlightedId ? " highlighted" : "") + '" data-id="' + esc(l.id) + '">' +
               '<div class="thumb-wrap">' +
                 '<a class="thumb-link" href="' + esc(zillowHref) + '" target="_blank" rel="noopener noreferrer" title="Open on Zillow">' +
                   '<img class="thumb-img" src="' + esc(thumbUrl) + '" alt="' + esc(l.formattedAddress) + '" loading="lazy" />' +
@@ -1998,6 +2025,7 @@ function renderUiHtml(): string {
                 "</div>" +
                 '<div class="badges">' +
                   '<span class="badge score">Score ' + item.score + "</span>" +
+                  offMarketBadge +
                   combinedBadge +
                   agreeBadge +
                   dealBadge +
@@ -2023,6 +2051,7 @@ function renderUiHtml(): string {
                   '<div class="triage-btns">' +
                     '<button class="triage-btn ' + (st === "saved" ? "active-saved" : "") + '" data-set-status="saved">★ Save</button>' +
                     '<button class="triage-btn ' + (st === "contacted" ? "active-contacted" : "") + '" data-set-status="contacted">✉ Contacted</button>' +
+                    '<button class="triage-btn ' + (st === "off_market" ? "active-off_market" : "") + '" data-set-status="off_market">🚫 Off Market</button>' +
                     '<button class="triage-btn ' + (st === "hidden" ? "active-hidden" : "") + '" data-set-status="hidden">✕ Hide</button>' +
                   "</div>" +
                 "</div>" +
@@ -2390,7 +2419,7 @@ function renderUiHtml(): string {
       const params = new URLSearchParams(window.location.search);
       const deepListingId = params.get("listing");
       const deepTab = params.get("tab");
-      const validTabs = new Set(["active", "saved", "compare", "contacted", "hidden", "all"]);
+      const validTabs = new Set(["active", "saved", "compare", "contacted", "off_market", "hidden", "all"]);
       if (deepTab && validTabs.has(deepTab)) {
         state.tab = deepTab;
       }
@@ -2442,7 +2471,7 @@ export async function startUiServer(
 
   const refreshMap = () => {
     listingMap.clear();
-    for (const l of store.getActiveListings()) {
+    for (const l of store.getUiListings()) {
       listingMap.set(l.id, l);
     }
   };

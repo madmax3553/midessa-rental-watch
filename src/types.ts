@@ -92,7 +92,7 @@ export interface ListingRecord {
 
 export type FiberStatus = "fiber_likely" | "no_fiber_detected" | "unknown";
 
-export type TriageStatus = "new" | "saved" | "contacted" | "hidden";
+export type TriageStatus = "new" | "saved" | "contacted" | "off_market" | "hidden";
 
 export interface TriageRecord {
   listingId: string;

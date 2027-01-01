@@ -522,6 +522,18 @@ export class RentalStore {
   }
 
   getActiveListings(): StoredListing[] {
+    return this.queryListings("WHERE l.active = 1");
+  }
+
+  getUiListings(): StoredListing[] {
+    return this.queryListings(
+      `WHERE l.active = 1
+          OR (t.status IS NOT NULL AND t.status IN ('saved', 'contacted', 'off_market', 'hidden'))
+          OR EXISTS (SELECT 1 FROM listing_reviews r WHERE r.listing_id = l.id)`
+    );
+  }
+
+  private queryListings(whereClause: string): StoredListing[] {
     const rows = this.db
       .query<any, []>(
         `SELECT l.*,
@@ -538,7 +550,7 @@ export class RentalStore {
         LEFT JOIN enrichments e ON e.listing_id = l.id
         LEFT JOIN listing_triage t ON t.listing_id = l.id
         LEFT JOIN listing_deep_dives d ON d.listing_id = l.id
-        WHERE l.active = 1`
+        ${whereClause}`
       )
       .all();
 
