@@ -3,7 +3,12 @@ import { resolve } from "node:path";
 import { PROJECT_ROOT } from "./config.ts";
 import type { RentalStore } from "./db.ts";
 import { runSingleDeepDive } from "./deepDive.ts";
-import { buildQuickLinks } from "./enrich.ts";
+import {
+  buildQuickLinks,
+  buildZillowHomedetailsUrl,
+  extractUnitToken,
+  normalizeAddressForZillow,
+} from "./enrich.ts";
 import { formatDateLocal, runPoll } from "./poll.ts";
 import { buildListingClusters, scoreListing } from "./scoring.ts";
 import type { AppConfig, StoredListing, TriageStatus } from "./types.ts";
@@ -56,17 +61,20 @@ function matchListingForCapture(
     if (byZpid) return byZpid;
   }
 
-  const norm = normalizeAddr(address);
+  const norm = normalizeAddr(normalizeAddressForZillow(address));
   if (!norm) return null;
 
-  // Exact formatted address match
+  // Exact formatted address match (normalized for County Rd / Hwy / unit formatting)
   for (const l of listings) {
-    if (normalizeAddr(l.formattedAddress) === norm) return l;
+    if (normalizeAddr(normalizeAddressForZillow(l.formattedAddress)) === norm) return l;
   }
 
-  // Street line + zip or city match
+  // Street line + zip or city match, respecting unit numbers on multi-unit addresses
+  const incomingUnit = extractUnitToken(address);
   for (const l of listings) {
-    const line1 = normalizeAddr(l.addressLine1);
+    const listingUnit = extractUnitToken(l.formattedAddress);
+    if ((incomingUnit || listingUnit) && incomingUnit !== listingUnit) continue;
+    const line1 = normalizeAddr(normalizeAddressForZillow(l.addressLine1));
     if (!line1) continue;
     if (norm.includes(line1) && (!l.zipCode || norm.includes(l.zipCode) || norm.includes(l.city.toLowerCase()))) {
       return l;
@@ -92,32 +100,121 @@ function buildEsriSatelliteUrl(lat: number, lon: number, width = 440, height = 2
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?${params.toString()}`;
 }
 
-async function resolveZillowUrl(listing: StoredListing, store: RentalStore): Promise<string> {
-  if (listing.zpid && listing.zpid > 0) {
-    return `https://www.zillow.com/homedetails/${listing.zpid}_zpid/`;
+interface ZillowAutocompleteResult {
+  display?: string;
+  resultType?: string;
+  metaData?: {
+    addressType?: string;
+    streetNumber?: string;
+    city?: string;
+    zipCode?: string;
+    unitNumber?: string;
+    zpid?: number;
+  };
+}
+
+function pickValidatedZillowMatch(
+  results: ZillowAutocompleteResult[],
+  listing: StoredListing,
+  listingUnit: string | null,
+  allowBuildingFallback: boolean
+): { zpid: number; display: string; unit: string | null } | null {
+  const expectedStreetNum = listing.addressLine1.trim().match(/^\d+/)?.[0] ?? null;
+  const valid: Array<{ zpid: number; display: string; unit: string | null; isRental: boolean }> = [];
+
+  for (const r of results) {
+    if (r.resultType && r.resultType !== "Address") continue;
+    const meta = r.metaData;
+    const zpid = meta?.zpid;
+    if (typeof zpid !== "number" || zpid <= 0) continue;
+
+    if (expectedStreetNum && meta?.streetNumber && meta.streetNumber.trim() !== expectedStreetNum) {
+      continue;
+    }
+    if (listing.zipCode && meta?.zipCode && meta.zipCode.trim() !== listing.zipCode.trim()) {
+      continue;
+    }
+    if (!meta?.zipCode && listing.city && meta?.city && meta.city.trim().toLowerCase() !== listing.city.trim().toLowerCase()) {
+      continue;
+    }
+
+    const resultUnit = meta?.unitNumber?.trim()
+      ? meta.unitNumber.trim().toUpperCase()
+      : extractUnitToken(r.display ?? "");
+
+    if (listingUnit) {
+      if (!allowBuildingFallback) {
+        if (resultUnit !== listingUnit) continue;
+      } else if (resultUnit && resultUnit !== listingUnit) {
+        continue;
+      }
+    } else if (resultUnit) {
+      continue;
+    }
+
+    valid.push({
+      zpid,
+      display: r.display?.trim() || listing.formattedAddress,
+      unit: resultUnit,
+      isRental: meta?.addressType === "rental_address",
+    });
   }
 
-  try {
-    const res = await fetch(
-      `https://www.zillowstatic.com/autocomplete/v3/suggestions?q=${encodeURIComponent(listing.formattedAddress)}`,
-      {
-        headers: { "User-Agent": "midessa-rental-watch/0.1", Accept: "application/json" },
-        signal: AbortSignal.timeout(4000),
+  if (valid.length === 0) return null;
+  const best = valid.find((v) => v.isRental) ?? valid[0]!;
+  return { zpid: best.zpid, display: best.display, unit: best.unit };
+}
+
+async function resolveZillowUrl(listing: StoredListing, store: RentalStore): Promise<string> {
+  if (listing.zpid && listing.zpid > 0) {
+    return buildZillowHomedetailsUrl(listing.formattedAddress, listing.zpid);
+  }
+
+  const listingUnit = extractUnitToken(listing.formattedAddress);
+  const normalized = normalizeAddressForZillow(listing.formattedAddress);
+  const raw = listing.formattedAddress.trim();
+  const withoutUnit = normalized
+    .replace(/\s+#[A-Za-z0-9-]+\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const queries: Array<{ q: string; allowBuildingFallback: boolean }> = [
+    { q: normalized, allowBuildingFallback: false },
+  ];
+  if (raw && raw !== normalized) {
+    queries.push({ q: raw, allowBuildingFallback: false });
+  }
+  if (withoutUnit && withoutUnit !== normalized) {
+    queries.push({ q: withoutUnit, allowBuildingFallback: true });
+  }
+
+  for (const { q, allowBuildingFallback } of queries) {
+    try {
+      const res = await fetch(
+        `https://www.zillowstatic.com/autocomplete/v3/suggestions?q=${encodeURIComponent(q)}`,
+        {
+          headers: { "User-Agent": "midessa-rental-watch/0.1", Accept: "application/json" },
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (!res.ok) continue;
+      const json = (await res.json()) as { results?: ZillowAutocompleteResult[] };
+      const match = pickValidatedZillowMatch(
+        json.results ?? [],
+        listing,
+        listingUnit,
+        allowBuildingFallback
+      );
+      if (match) {
+        if (!listingUnit || match.unit === listingUnit) {
+          listing.zpid = match.zpid;
+          store.saveZpid(listing.id, match.zpid);
+        }
+        return buildZillowHomedetailsUrl(match.display, match.zpid);
       }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as {
-        results?: Array<{ metaData?: { zpid?: number } }>;
-      };
-      const zpid = json.results?.[0]?.metaData?.zpid;
-      if (typeof zpid === "number" && zpid > 0) {
-        listing.zpid = zpid;
-        store.saveZpid(listing.id, zpid);
-        return `https://www.zillow.com/homedetails/${zpid}_zpid/`;
-      }
+    } catch {
+      // Try next candidate or fall back to address slug below
     }
-  } catch {
-    // Fall back to address slug below
   }
 
   return buildQuickLinks(listing).zillow;

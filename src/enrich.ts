@@ -180,12 +180,41 @@ export async function enrichListing(
   };
 }
 
-export function buildQuickLinks(listing: ListingRecord) {
-  const q = encodeURIComponent(listing.formattedAddress);
-  const zillowSlug = listing.formattedAddress
+export function extractUnitToken(address: string): string | null {
+  const m = address.match(/(?:^|[\s,])(?:unit|apt|apartment|suite|ste|#)\s*([A-Za-z0-9-]+)\b/i);
+  return m?.[1] ? m[1].toUpperCase() : null;
+}
+
+export function normalizeAddressForZillow(address: string): string {
+  return address
+    .replace(/\b(County\s+Rd|Hwy|Highway|FM|CR)\s*,\s*(\d+)/gi, "$1 $2")
+    .replace(/\bCounty\s+Rd\b/gi, "County Road")
+    .replace(/\bHwy\b/gi, "Highway")
+    .replace(/,\s*(?:Unit|Apt|Apartment|Suite|Ste|#)\s*([A-Za-z0-9-]+)\b/gi, " #$1")
+    .replace(/\b(?:Unit|Apt|Apartment|Suite|Ste)\s+([A-Za-z0-9-]+)\b/gi, "#$1")
+    .replace(/#\s+([A-Za-z0-9-]+)\b/g, "#$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildZillowAddressSlug(address: string): string {
+  return normalizeAddressForZillow(address)
+    .replace(/#([A-Za-z0-9-]+)/g, "APT $1")
     .replace(/[^a-zA-Z0-9\s-]/g, "")
     .trim()
     .replace(/\s+/g, "-");
+}
+
+export function buildZillowHomedetailsUrl(address: string, zpid: number): string {
+  const slug = buildZillowAddressSlug(address);
+  return slug
+    ? `https://www.zillow.com/homedetails/${slug}/${zpid}_zpid/`
+    : `https://www.zillow.com/homedetails/${zpid}_zpid/`;
+}
+
+export function buildQuickLinks(listing: ListingRecord) {
+  const q = encodeURIComponent(listing.formattedAddress);
+  const zillowSlug = buildZillowAddressSlug(listing.formattedAddress);
 
   return {
     zillow: `https://www.zillow.com/homes/${zillowSlug}_rb/`,
