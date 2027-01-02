@@ -1,5 +1,5 @@
 (() => {
-  const MAX_PHOTOS = 8;
+  const MAX_PHOTOS = 30;
   const BTN_ID = "mrw-fb-sync-btn";
 
   function isExtensionAlive() {
@@ -97,6 +97,49 @@
     return Array.from(byId.values());
   }
 
+  function extractPhotosFromScripts(itemId) {
+    const seen = new Set();
+    const urls = [];
+    const add = (raw) => {
+      if (typeof raw !== "string" || !/^https?:\/\//i.test(raw)) return;
+      if (!raw.includes("fbcdn.net") && !raw.includes("scontent")) return;
+      const key = raw.split("?")[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+      urls.push(raw);
+    };
+
+    const walk = (node) => {
+      if (!node || typeof node !== "object" || urls.length >= MAX_PHOTOS) return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      if (Array.isArray(node.listing_photos)) {
+        for (const p of node.listing_photos) {
+          add(p?.image?.uri || p?.uri);
+          if (urls.length >= MAX_PHOTOS) return;
+        }
+      }
+      for (const val of Object.values(node)) {
+        if (val && typeof val === "object") walk(val);
+        if (urls.length >= MAX_PHOTOS) return;
+      }
+    };
+
+    for (const s of document.querySelectorAll('script[type="application/json"]')) {
+      const txt = s.textContent || "";
+      if (!txt.includes(itemId) || !txt.includes("listing_photos")) continue;
+      try {
+        walk(JSON.parse(txt));
+      } catch {
+        // Ignore non-JSON script blocks
+      }
+      if (urls.length >= MAX_PHOTOS) break;
+    }
+    return urls;
+  }
+
   function extractLatLonFromScripts(itemId) {
     const scripts = document.querySelectorAll('script[type="application/json"]');
     for (const s of scripts) {
@@ -144,21 +187,30 @@
         .slice(0, 4000);
     }
 
-    // Collect listing photos (high-res fbcdn images inside main)
+    // Collect listing photos: full-res listing_photos from Relay JSON first, then DOM fallback
     const seen = new Set();
     const images = [];
+    const pushImg = (src) => {
+      if (!/^https?:\/\//i.test(src)) return;
+      if (!src.includes("fbcdn.net") && !src.includes("scontent")) return;
+      const key = src.split("?")[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+      images.push(src);
+    };
+
+    for (const u of extractPhotosFromScripts(itemId)) {
+      pushImg(u);
+      if (images.length >= MAX_PHOTOS) break;
+    }
+
     for (const img of main.querySelectorAll("img")) {
+      if (images.length >= MAX_PHOTOS) break;
       const src = img.currentSrc || img.src || "";
-      if (!/^https?:\/\//i.test(src)) continue;
-      if (!src.includes("fbcdn.net") && !src.includes("scontent")) continue;
       const w = img.naturalWidth || img.width || 0;
       const h = img.naturalHeight || img.height || 0;
       if (w > 0 && h > 0 && Math.max(w, h) < 220) continue;
-      const key = src.split("?")[0];
-      if (seen.has(key)) continue;
-      seen.add(key);
-      images.push(src);
-      if (images.length >= MAX_PHOTOS) break;
+      pushImg(src);
     }
 
     const coords = extractLatLonFromScripts(itemId);

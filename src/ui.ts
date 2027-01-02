@@ -23,7 +23,7 @@ import type {
 
 const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "off_market", "hidden"]);
 const THUMB_DIR = resolve(PROJECT_ROOT, "data/thumbs");
-const MAX_CAPTURED_PHOTOS = 8;
+const MAX_CAPTURED_PHOTOS = 30;
 
 function sanitizeFileKey(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 140);

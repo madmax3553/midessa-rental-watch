@@ -1,5 +1,5 @@
 (() => {
-  const MAX_PHOTOS = 8;
+  const MAX_PHOTOS = 30;
 
   const GALLERY_SELECTORS = [
     '[data-testid="hollywood-gallery-images-tile-list"]',
