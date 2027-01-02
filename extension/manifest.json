@@ -22,7 +22,8 @@
     },
     {
       "matches": [
-        "https://www.facebook.com/marketplace/*"
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
       ],
       "js": ["facebook.js"],
       "run_at": "document_idle"

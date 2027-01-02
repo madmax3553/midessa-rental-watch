@@ -2261,11 +2261,11 @@ function renderUiHtml(): string {
       const others = reviewers.filter((n) => n !== state.reviewer);
 
       const uncapturedShortlist = state.items.filter(
-        (i) => isShortlisted(i) && !i.listing.id.startsWith("fb-") && !i.listing.zillowDetails
+        (i) => isShortlisted(i) && !i.listing.zillowDetails
       );
       const syncNextBtnHtml =
         uncapturedShortlist.length > 0
-          ? '<button class="link-btn" type="button" id="sync-next-zillow-btn" title="Opens the next shortlisted home missing Zillow details in a single reusable tab">Sync Next on Zillow (' + uncapturedShortlist.length + " left) ↗</button>"
+          ? '<button class="link-btn" type="button" id="sync-next-zillow-btn" title="Opens the next shortlisted home missing full photos &amp; details in a single reusable tab">Sync Next Details (' + uncapturedShortlist.length + " left) ↗</button>"
           : "";
 
       const compareToolbarHtml =
@@ -2592,13 +2592,21 @@ function renderUiHtml(): string {
         .join("");
 
       document.getElementById("sync-next-zillow-btn")?.addEventListener("click", () => {
-        const next = state.items.find((i) => isShortlisted(i) && !i.listing.id.startsWith("fb-") && !i.listing.zillowDetails);
+        const next = state.items.find((i) => isShortlisted(i) && !i.listing.zillowDetails);
         if (!next) {
-          showToast("All shortlisted homes already have Zillow details!");
+          showToast("All shortlisted homes already have full details!");
           return;
         }
-        window.open("/api/zillow/" + encodeURIComponent(next.listing.id), "mrw-external");
-        showToast("Opened " + next.listing.formattedAddress + " — switch back after it loads to see captured details.");
+        const isFb = next.listing.id.startsWith("fb-");
+        const targetUrl = isFb
+          ? (next.listing.agentWebsite || "https://www.facebook.com/marketplace/item/" + next.listing.id.slice(3) + "/")
+          : "/api/zillow/" + encodeURIComponent(next.listing.id);
+        window.open(targetUrl, "mrw-external");
+        showToast(
+          isFb
+            ? "Opened FB listing — click '+ Save to Midessa' on the page to pull all photos & description."
+            : "Opened " + next.listing.formattedAddress + " — switch back after it loads to see captured details."
+        );
       });
 
       document.getElementById("share-compare-btn")?.addEventListener("click", () => {
@@ -3763,20 +3771,24 @@ export async function startUiServer(
             let processed = 0;
             let newCount = 0;
             let photosSaved = 0;
+            const seenFbIds = new Set<string>();
             for (const item of items.slice(0, 100)) {
               const r = await ingestFbListing(item, config, store, { replacePhotos: false });
               if (r) {
                 processed++;
+                seenFbIds.add(r.listingId);
                 if (r.isNew) newCount++;
                 photosSaved += r.photosSaved;
               }
             }
+            // Only prune stale unrated/unsaved FB listings when a real feed scan returned >= 5 items
+            const pruned = processed >= 5 ? store.markMissingFbInactive(seenFbIds) : 0;
             refreshMap();
             console.log(
-              `[ui] Synced ${processed} FB Marketplace listing(s) (${newCount} new, ${photosSaved} photo(s))`
+              `[ui] Synced ${processed} FB Marketplace listing(s) (${newCount} new, ${photosSaved} photo(s), ${pruned} pruned)`
             );
             return Response.json(
-              { ok: true, processed, newCount, photosSaved },
+              { ok: true, processed, newCount, photosSaved, pruned },
               { headers: corsHeaders }
             );
           } catch {

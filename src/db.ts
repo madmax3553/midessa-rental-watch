@@ -323,6 +323,37 @@ export class RentalStore {
     return count;
   }
 
+  /**
+   * Deactivate FB Marketplace listings missing from a feed sync,
+   * unless saved/contacted/off_market or rated >= 4 by any reviewer.
+   */
+  markMissingFbInactive(seenFbIds: Set<string>): number {
+    const activeFb = this.db
+      .query<{ id: string }, []>(
+        `SELECT l.id
+         FROM listings l
+         LEFT JOIN listing_triage t ON t.listing_id = l.id
+         WHERE l.active = 1
+           AND l.id LIKE 'fb-%'
+           AND (t.status IS NULL OR t.status NOT IN ('saved', 'contacted', 'off_market'))
+           AND NOT EXISTS (
+             SELECT 1 FROM listing_reviews r
+             WHERE r.listing_id = l.id AND r.rating >= 4
+           )`
+      )
+      .all();
+
+    let count = 0;
+    const update = this.db.query("UPDATE listings SET active = 0 WHERE id = ?");
+    for (const row of activeFb) {
+      if (!seenFbIds.has(row.id)) {
+        update.run(row.id);
+        count++;
+      }
+    }
+    return count;
+  }
+
   getEnrichment(listingId: string): EnrichmentRecord | null {
     const row = this.db
       .query<any, [string]>("SELECT * FROM enrichments WHERE listing_id = ?")

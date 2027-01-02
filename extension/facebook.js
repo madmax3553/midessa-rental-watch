@@ -202,6 +202,20 @@
     });
   }
 
+  function findScrollableContainer() {
+    const firstLink = document.querySelector('a[href*="/marketplace/item/"]');
+    let el = firstLink?.parentElement || null;
+    while (el && el !== document.body && el !== document.documentElement) {
+      const style = window.getComputedStyle(el);
+      const oy = style.overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 80) {
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
   async function runFeedSync(btn) {
     btn.disabled = true;
     const collected = new Map();
@@ -212,12 +226,17 @@
     };
 
     merge();
+    const scrollEl = findScrollableContainer();
     let stagnant = 0;
-    const maxScrolls = 8;
+    const maxScrolls = 10;
     for (let i = 0; i < maxScrolls; i++) {
       btn.textContent = `Scanning feed... (${collected.size} found)`;
       const before = collected.size;
-      window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "smooth" });
+      if (scrollEl) {
+        scrollEl.scrollBy({ top: Math.round(scrollEl.clientHeight * 0.9), behavior: "smooth" });
+      } else {
+        window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "smooth" });
+      }
       await new Promise((r) => setTimeout(r, 900));
       merge();
       if (collected.size === before) {
@@ -240,7 +259,8 @@
     const resp = await sendRuntimeMessage({ type: "MRW_FB_BATCH", payload: { items } });
     if (resp?.ok) {
       const d = resp.data || {};
-      btn.textContent = `Synced ${d.processed ?? items.length} (${d.newCount ?? 0} new)`;
+      const prunedTxt = d.pruned > 0 ? `, ${d.pruned} removed` : "";
+      btn.textContent = `Synced ${d.processed ?? items.length} (${d.newCount ?? 0} new${prunedTxt})`;
       btn.style.background = "#166534";
     } else {
       btn.textContent = "Sync failed (check console)";
@@ -289,8 +309,8 @@
     btn.type = "button";
     Object.assign(btn.style, {
       position: "fixed",
-      right: "18px",
-      bottom: "18px",
+      right: "20px",
+      bottom: "78px",
       zIndex: "2147483647",
       padding: "10px 15px",
       borderRadius: "999px",
@@ -337,6 +357,8 @@
     }
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
+      updateButton();
+    } else if (location.pathname.startsWith("/marketplace") && !document.getElementById(BTN_ID)) {
       updateButton();
     }
   }, 1000);
