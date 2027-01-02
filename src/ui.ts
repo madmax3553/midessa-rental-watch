@@ -6,12 +6,20 @@ import { runSingleDeepDive } from "./deepDive.ts";
 import {
   buildQuickLinks,
   buildZillowHomedetailsUrl,
+  enrichListing,
   extractUnitToken,
   normalizeAddressForZillow,
 } from "./enrich.ts";
 import { formatDateLocal, runPoll } from "./poll.ts";
 import { buildListingClusters, scoreListing } from "./scoring.ts";
-import type { AppConfig, StoredListing, TriageStatus, ZillowDetailsRecord, ZillowRoomInfo } from "./types.ts";
+import type {
+  AppConfig,
+  ListingRecord,
+  StoredListing,
+  TriageStatus,
+  ZillowDetailsRecord,
+  ZillowRoomInfo,
+} from "./types.ts";
 
 const VALID_TRIAGE_STATUSES = new Set<TriageStatus>(["new", "saved", "contacted", "off_market", "hidden"]);
 const THUMB_DIR = resolve(PROJECT_ROOT, "data/thumbs");
@@ -89,6 +97,146 @@ function sanitizeZillowDetails(
     out.leaseTerm || out.rooms.length
   );
   return hasAny ? out : null;
+}
+
+interface FbCaptureInput {
+  itemId?: unknown;
+  url?: unknown;
+  title?: unknown;
+  location?: unknown;
+  city?: unknown;
+  state?: unknown;
+  zipCode?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+  price?: unknown;
+  bedrooms?: unknown;
+  bathrooms?: unknown;
+  squareFootage?: unknown;
+  description?: unknown;
+  images?: unknown;
+}
+
+function defaultCoordsForCity(city: string, config: AppConfig): { lat: number; lon: number } {
+  const c = city.trim().toLowerCase();
+  if (c.includes("odessa")) return { lat: 31.8457, lon: -102.3676 };
+  if (c.includes("midland")) return { lat: 31.9973, lon: -102.0779 };
+  if (c.includes("gardendale")) return { lat: 32.0209, lon: -102.3712 };
+  return { lat: config.search.latitude, lon: config.search.longitude };
+}
+
+async function ingestFbListing(
+  raw: FbCaptureInput,
+  config: AppConfig,
+  store: RentalStore,
+  options: { replacePhotos: boolean }
+): Promise<{ listingId: string; isNew: boolean; photosSaved: number } | null> {
+  const itemId = typeof raw.itemId === "string" ? raw.itemId.replace(/\D/g, "") : "";
+  const price = Number(raw.price);
+  if (!itemId || !Number.isFinite(price) || price < 350 || price > 15000) return null;
+
+  const id = `fb-${itemId}`;
+  const url =
+    typeof raw.url === "string" && /^https?:\/\//i.test(raw.url)
+      ? raw.url.trim()
+      : `https://www.facebook.com/marketplace/item/${itemId}/`;
+  const title = typeof raw.title === "string" && raw.title.trim() ? raw.title.trim().slice(0, 180) : `FB Rental #${itemId}`;
+  const location = typeof raw.location === "string" ? raw.location.trim().slice(0, 120) : "";
+  const city = typeof raw.city === "string" && raw.city.trim() ? raw.city.trim() : location.split(",")[0]?.trim() || "Midland";
+  const state = typeof raw.state === "string" && raw.state.trim() ? raw.state.trim() : "TX";
+  const zipCode = typeof raw.zipCode === "string" ? raw.zipCode.trim() : "";
+
+  const formattedAddress =
+    location && !title.toLowerCase().includes(city.toLowerCase())
+      ? `${title} (${location})`
+      : title;
+
+  const latNum = Number(raw.latitude);
+  const lonNum = Number(raw.longitude);
+  const fallbackCoords = defaultCoordsForCity(city, config);
+  const latitude = Number.isFinite(latNum) && latNum > 25 && latNum < 37 ? latNum : fallbackCoords.lat;
+  const longitude = Number.isFinite(lonNum) && lonNum > -107 && lonNum < -93 ? lonNum : fallbackCoords.lon;
+
+  const bedrooms = raw.bedrooms != null && Number.isFinite(Number(raw.bedrooms)) ? Number(raw.bedrooms) : null;
+  const bathrooms = raw.bathrooms != null && Number.isFinite(Number(raw.bathrooms)) ? Number(raw.bathrooms) : null;
+  const squareFootage =
+    raw.squareFootage != null && Number.isFinite(Number(raw.squareFootage)) ? Number(raw.squareFootage) : null;
+
+  const nowIso = new Date().toISOString();
+  const record: ListingRecord = {
+    id,
+    formattedAddress,
+    addressLine1: title,
+    city,
+    state,
+    zipCode,
+    latitude,
+    longitude,
+    propertyType: "Single Family",
+    bedrooms,
+    bathrooms,
+    squareFootage,
+    lotSize: null,
+    yearBuilt: null,
+    price,
+    status: "Active",
+    listedDate: nowIso,
+    daysOnMarket: 0,
+    agentName: "Facebook Marketplace",
+    agentPhone: null,
+    agentEmail: null,
+    agentWebsite: url,
+    rawJson: JSON.stringify({ source: "facebook_marketplace", ...raw }),
+  };
+
+  const outcome = store.upsertListing(record, nowIso);
+
+  if (!store.getEnrichment(id)) {
+    try {
+      const { enrichment } = await enrichListing(record, config, false, nowIso);
+      store.saveEnrichment(enrichment);
+    } catch {
+      // Non-fatal; listing still saved
+    }
+  }
+
+  const images = Array.isArray(raw.images)
+    ? raw.images.filter((u): u is string => typeof u === "string" && /^https?:\/\//i.test(u))
+    : [];
+  let photosSaved = 0;
+  if (images.length > 0 && (options.replacePhotos || getGalleryFiles(id).length === 0)) {
+    photosSaved = await saveGalleryImages(id, images);
+  }
+
+  const description =
+    typeof raw.description === "string" && raw.description.trim()
+      ? raw.description.trim().slice(0, 6000)
+      : null;
+  if (description) {
+    store.saveZillowDetails(
+      id,
+      {
+        description,
+        zillowPrice: null,
+        homeStatus: null,
+        rentZestimate: null,
+        stories: null,
+        garageSpaces: null,
+        petPolicy: null,
+        laundry: null,
+        fencing: null,
+        appliances: [],
+        cooling: null,
+        heating: null,
+        depositAndFees: null,
+        leaseTerm: null,
+        rooms: [],
+      },
+      nowIso
+    );
+  }
+
+  return { listingId: id, isNew: outcome.isNew, photosSaved };
 }
 
 function getGalleryFiles(listingId: string): string[] {
@@ -827,6 +975,7 @@ function renderUiHtml(): string {
       border: 1px solid var(--border);
     }
     .badge.score { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .badge.facebook { background: rgba(24, 119, 242, 0.16); color: #60a5fa; border-color: rgba(24, 119, 242, 0.4); }
     .badge.fiber { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.saved { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
     .badge.contacted { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
@@ -2015,7 +2164,7 @@ function renderUiHtml(): string {
           if (state.tab === "contacted" && (st !== "contacted" || off)) return false;
           if (state.tab === "hidden" && st !== "hidden") return false;
 
-          if (state.selectedZips.size > 0 && !state.selectedZips.has(l.zipCode)) return false;
+          if (state.selectedZips.size > 0 && l.zipCode && !state.selectedZips.has(l.zipCode)) return false;
           if (state.maxPrice != null && state.maxPrice > 0 && l.price > state.maxPrice) return false;
           if (l.bedrooms != null && l.bedrooms < state.minBeds) return false;
           if (l.bathrooms != null && l.bathrooms < state.minBaths) return false;
@@ -2112,7 +2261,7 @@ function renderUiHtml(): string {
       const others = reviewers.filter((n) => n !== state.reviewer);
 
       const uncapturedShortlist = state.items.filter(
-        (i) => isShortlisted(i) && !i.listing.zillowDetails
+        (i) => isShortlisted(i) && !i.listing.id.startsWith("fb-") && !i.listing.zillowDetails
       );
       const syncNextBtnHtml =
         uncapturedShortlist.length > 0
@@ -2143,7 +2292,12 @@ function renderUiHtml(): string {
           const photoCount = item.photoCount || 0;
           const idx = photoCount > 0 ? (state.thumbIdx[l.id] || 0) % photoCount : 0;
           const thumbUrl = buildThumbSrc(l.id, idx);
-          const zillowHref = "/api/zillow/" + encodeURIComponent(l.id);
+          const isFb = l.id.startsWith("fb-");
+          const zillowHref = isFb
+            ? (l.agentWebsite || "https://www.facebook.com/marketplace/item/" + l.id.slice(3) + "/")
+            : "/api/zillow/" + encodeURIComponent(l.id);
+          const primarySourceLabel = isFb ? "Facebook ↗" : "Zillow ↗";
+          const sourceBadge = isFb ? '<span class="badge facebook">Facebook</span>' : "";
           const showPin = photoCount === 0 && !state.meta.hasGoogleStreetView;
 
           const fiberBadge =
@@ -2395,6 +2549,7 @@ function renderUiHtml(): string {
                 "</div>" +
                 '<div class="badges">' +
                   '<span class="badge score">Score ' + item.score + "</span>" +
+                  sourceBadge +
                   offMarketBadge +
                   combinedBadge +
                   agreeBadge +
@@ -2410,7 +2565,7 @@ function renderUiHtml(): string {
                   : "") +
                 '<div class="actions-row">' +
                   '<div class="links">' +
-                    '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+                    '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">' + primarySourceLabel + '</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.googleMaps) + '" target="mrw-external">Maps ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="mrw-external">Street View ↗</a>' +
                     '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="mrw-external">Google ↗</a>' +
@@ -2437,7 +2592,7 @@ function renderUiHtml(): string {
         .join("");
 
       document.getElementById("sync-next-zillow-btn")?.addEventListener("click", () => {
-        const next = state.items.find((i) => isShortlisted(i) && !i.listing.zillowDetails);
+        const next = state.items.find((i) => isShortlisted(i) && !i.listing.id.startsWith("fb-") && !i.listing.zillowDetails);
         if (!next) {
           showToast("All shortlisted homes already have Zillow details!");
           return;
@@ -2665,7 +2820,11 @@ function renderUiHtml(): string {
       const photoCount = item.photoCount || 0;
       const pIdx = photoCount > 0 ? ((state.detailPhotoIdx % photoCount) + photoCount) % photoCount : 0;
       state.detailPhotoIdx = pIdx;
-      const zillowHref = "/api/zillow/" + encodeURIComponent(l.id);
+      const isFb = l.id.startsWith("fb-");
+      const zillowHref = isFb
+        ? (l.agentWebsite || "https://www.facebook.com/marketplace/item/" + l.id.slice(3) + "/")
+        : "/api/zillow/" + encodeURIComponent(l.id);
+      const primarySourceLabel = isFb ? "Facebook ↗" : "Zillow ↗";
       const reviewers = getReviewers();
       const myRev = getReview(item, state.reviewer);
       const combined = getCombinedRating(item);
@@ -2675,7 +2834,7 @@ function renderUiHtml(): string {
       document.getElementById("detail-title").textContent = l.formattedAddress;
       document.getElementById("detail-topbar-actions").innerHTML =
         '<button class="link-btn secondary" type="button" id="detail-share-btn">' + ICONS.share + 'Share</button>' +
-        '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+        '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">' + primarySourceLabel + '</a>' +
         '<button class="triage-btn" type="button" id="detail-close-btn">✕ Close</button>';
 
       const stripHtml =
@@ -2887,6 +3046,7 @@ function renderUiHtml(): string {
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
           '<div class="badges" style="margin:0;">' +
             '<span class="badge score">Score ' + item.score + "</span>" +
+            (isFb ? '<span class="badge facebook">Facebook</span>' : "") +
             (st === "off_market" ? '<span class="badge off_market">Off Market</span>' : !l.active ? '<span class="badge off_market">Off Market (delisted)</span>' : "") +
             (combined != null ? '<span class="badge deal-fair">★ ' + combined.toFixed(1) + "/5</span>" : "") +
             (agree.label !== "Unrated" ? '<span class="badge ' + esc(agree.cls) + '">' + esc(agree.label) + "</span>" : "") +
@@ -2915,7 +3075,7 @@ function renderUiHtml(): string {
             '<div class="detail-section"><h3>Location &amp; Links</h3>' +
               '<iframe class="detail-map" loading="lazy" referrerpolicy="no-referrer" src="' + esc(osmSrc) + '"></iframe>' +
               '<div class="links">' +
-                '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">Zillow ↗</a>' +
+                '<a class="link-btn" href="' + esc(zillowHref) + '" target="mrw-external">' + primarySourceLabel + '</a>' +
                 '<a class="link-btn secondary" href="' + esc(item.links.googleMaps) + '" target="mrw-external">Maps ↗</a>' +
                 '<a class="link-btn secondary" href="' + esc(item.links.streetView) + '" target="mrw-external">Street View ↗</a>' +
                 '<a class="link-btn secondary" href="' + esc(item.links.googleSearch) + '" target="mrw-external">Google ↗</a>' +
@@ -3552,6 +3712,71 @@ export async function startUiServer(
             );
             return Response.json(
               { ok: true, listingId: matched.id, saved, detailsSaved },
+              { headers: corsHeaders }
+            );
+          } catch {
+            return Response.json(
+              { ok: false, error: "Invalid JSON body" },
+              { status: 400, headers: corsHeaders }
+            );
+          }
+        }
+      }
+
+      if (url.pathname === "/api/fb-capture" || url.pathname === "/api/fb-capture-batch") {
+        const corsHeaders: Record<string, string> = {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Private-Network": "true",
+        };
+
+        if (req.method === "OPTIONS") {
+          return new Response(null, { status: 204, headers: corsHeaders });
+        }
+
+        if (req.method === "POST") {
+          try {
+            if (url.pathname === "/api/fb-capture") {
+              const body = (await req.json()) as FbCaptureInput;
+              const result = await ingestFbListing(body, config, store, { replacePhotos: true });
+              if (!result) {
+                return Response.json(
+                  { ok: false, error: "Invalid Facebook Marketplace listing payload" },
+                  { status: 400, headers: corsHeaders }
+                );
+              }
+              refreshMap();
+              console.log(`[ui] Saved FB Marketplace listing ${result.listingId} (${result.photosSaved} photo(s))`);
+              return Response.json({ ok: true, ...result }, { headers: corsHeaders });
+            }
+
+            const body = (await req.json()) as { items?: unknown };
+            const items = Array.isArray(body.items) ? (body.items as FbCaptureInput[]) : [];
+            if (items.length === 0) {
+              return Response.json(
+                { ok: false, error: "No items provided" },
+                { status: 400, headers: corsHeaders }
+              );
+            }
+
+            let processed = 0;
+            let newCount = 0;
+            let photosSaved = 0;
+            for (const item of items.slice(0, 100)) {
+              const r = await ingestFbListing(item, config, store, { replacePhotos: false });
+              if (r) {
+                processed++;
+                if (r.isNew) newCount++;
+                photosSaved += r.photosSaved;
+              }
+            }
+            refreshMap();
+            console.log(
+              `[ui] Synced ${processed} FB Marketplace listing(s) (${newCount} new, ${photosSaved} photo(s))`
+            );
+            return Response.json(
+              { ok: true, processed, newCount, photosSaved },
               { headers: corsHeaders }
             );
           } catch {

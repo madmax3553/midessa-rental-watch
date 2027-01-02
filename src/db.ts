@@ -310,7 +310,7 @@ export class RentalStore {
 
   markMissingInactive(seenIds: Set<string>): number {
     const activeRows = this.db
-      .query<{ id: string }, []>("SELECT id FROM listings WHERE active = 1")
+      .query<{ id: string }, []>("SELECT id FROM listings WHERE active = 1 AND id NOT LIKE 'fb-%'")
       .all();
     let count = 0;
     const update = this.db.query("UPDATE listings SET active = 0 WHERE id = ?");

@@ -15,12 +15,19 @@ async function resolveApiBase() {
   return DEFAULT_API_BASE;
 }
 
+const ROUTE_BY_TYPE = {
+  MRW_CAPTURE: "/api/zillow-capture",
+  MRW_FB_BATCH: "/api/fb-capture-batch",
+  MRW_FB_ITEM: "/api/fb-capture",
+};
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type !== "MRW_CAPTURE") return;
+  const path = ROUTE_BY_TYPE[msg?.type];
+  if (!path) return;
 
   resolveApiBase()
     .then(async (base) => {
-      const endpoint = `${base}/api/zillow-capture`;
+      const endpoint = `${base}${path}`;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

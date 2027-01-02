@@ -47,8 +47,8 @@ Zero runtime npm dependencies — runs directly on [Bun](https://bun.sh).
    bun run ui:lan                               # http://0.0.0.0:3456 (reachable on LAN)
    ```
 
-4. **Optional Zillow Photo Capture Extension (`extension/`):**
-   Load `extension/` as an unpacked Chrome/Chromium MV3 extension (`chrome://extensions` → Developer mode → Load unpacked) to automatically cache Zillow listing photos into the UI (`http://127.0.0.1:3456` by default) as you browse listings. To point the extension at a remote/LAN UI host, copy `extension/local.example.json` to `extension/local.json` (gitignored) and set `apiBase`.
+4. **Optional Listing Capture Extension (`extension/`):**
+   Load `extension/` as an unpacked Chrome/Chromium MV3 extension (`chrome://extensions` → Developer mode → Load unpacked) to automatically cache Zillow listing photos/details and 1-click sync Facebook Marketplace rental feeds into the UI (`http://127.0.0.1:3456` by default). To point the extension at a remote/LAN UI host, copy `extension/local.example.json` to `extension/local.json` (gitignored) and set `apiBase`.
 
 ## Always-On Web UI & Daily Scheduling (`systemd --user`)
 
